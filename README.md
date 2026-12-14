@@ -4,9 +4,9 @@
 <h1 align="center">Ion</h1>
 <p align="center"><strong>Typed networking for Roblox.</strong> One Luau schema for both sides of the connection.</p>
 <p align="center">
-  <a href="src/Ion.luau"><img alt="Luau · strict" src="https://img.shields.io/badge/Luau-strict-0078D4?style=for-the-badge"></a>
-  <a href="default.project.json"><img alt="Runtime · 0 dependencies" src="https://img.shields.io/badge/Runtime-0_dependencies-00875A?style=for-the-badge"></a>
-  <a href="BENCHMARKS.md"><img alt="Benchmarks · 28 cases" src="https://img.shields.io/badge/Benchmarks-28_cases-7254C7?style=for-the-badge"></a>
+  <a href="https://github.com/OpenLuau/Ion/tree/v0.1.0"><img alt="Version · v0.1.0" src="https://img.shields.io/badge/Version-v0.1.0-E56A28?style=for-the-badge"></a>
+  <a href="docs/API.md#create-and-configure"><img alt="Remotes · 2 per network" src="https://img.shields.io/badge/Remotes-2_per_network-0078D4?style=for-the-badge"></a>
+  <a href="plugin/README.md#read-live-traffic"><img alt="Studio · Traffic inspector" src="https://img.shields.io/badge/Studio-Traffic_inspector-7254C7?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License · MIT" src="https://img.shields.io/badge/License-MIT-68A600?style=for-the-badge"></a>
 </p>
 <p align="center">
@@ -18,7 +18,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-Define an event once and Studio knows what `:Fire` accepts and what the listener receives. Ion checks each payload, packs it into a buffer and sends it over Roblox remotes.
+Define an event once and Studio knows what `:Fire` accepts and what the listener receives. Ion checks each payload and packs it into a buffer. All channels in a network share two remotes, one for reliable messages and one for updates that can be dropped. The [Studio traffic inspector](plugin/README.md#read-live-traffic) shows which events and fields use the most bytes.
 
 Use Ion when you have a shared protocol, frequent updates or a payload budget. For a few infrequent messages, a plain `RemoteEvent` may be all you need. Ion handles delivery and serialization. Your game owns state, permissions and rate limits.
 
