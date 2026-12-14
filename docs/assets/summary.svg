@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 564" font-family="Segoe UI,Arial,sans-serif"><title>Ion   /   Blink   /   Zap   /   ByteNet   /   Packet</title><rect width="100%" height="100%" fill="#101825"/>
+<text x="30" y="44" font-size="27" fill="#e9eff7" font-weight="750" text-anchor="start">Ion   /   Blink   /   Zap   /   ByteNet   /   Packet</text>
+<text x="30" y="74" font-size="16" fill="#afc0d4" font-weight="500" text-anchor="start">Geometric mean across 14 bursts   /   1× = best complete mean in each direction</text>
+<text x="462" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">1×</text>
+<text x="602" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">2×</text>
+<text x="742" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">3×</text>
+<text x="802" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">5×</text>
+<text x="952" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">10×+</text>
+<rect x="20" y="118" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="139" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Client → server   /   original direction</text>
+<path d="M462 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="174" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="157" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="174" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   12/14 fastest</text>
+<text x="196" y="202" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="185" width="527.06" height="24" rx="4" fill="#087435"/>
+<text x="223" y="202" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.98×   ·   0/14 fastest</text>
+<text x="196" y="230" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="213" width="541.75" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="230" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.39×   ·   2/14 fastest</text>
+<text x="196" y="258" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="241" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="258" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">14.85×   ·   0/14 fastest</text>
+<text x="196" y="286" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<text x="222" y="286" font-size="15" fill="#ffaab8" font-weight="500" text-anchor="start">DNF   ·   2/14 completed</text>
+<rect x="20" y="309" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="330" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Server → one client   /   mirrored</text>
+<path d="M462 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="365" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="348" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="365" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   14/14 fastest</text>
+<text x="196" y="393" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="376" width="532.38" height="24" rx="4" fill="#087435"/>
+<text x="223" y="393" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.08×   ·   0/14 fastest</text>
+<text x="196" y="421" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="404" width="580.62" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="421" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">4.69×   ·   0/14 fastest</text>
+<text x="196" y="449" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="432" width="595.50" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="449" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">5.18×   ·   0/14 fastest</text>
+<text x="196" y="477" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="460" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="477" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">14.40×   ·   0/14 fastest</text>
+<text x="30" y="515" font-size="15" fill="#b4c4d8" font-weight="500" text-anchor="start">Lower is faster. Scale compresses after 3×. Bars stop at 10×. Labels show the full ratio.</text>
+<text x="30" y="539" font-size="15" fill="#b4c4d8" font-weight="500" text-anchor="start">DNF = incomplete delivery. Headless Luau   /   native -O2   /   Intel Core Ultra 7 255H</text>
+</svg>

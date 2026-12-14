@@ -1,0 +1,16 @@
+{
+  "name": "IonCompiler",
+  "tree": {
+    "$path": "plugin/Ion.server.luau",
+    "TrafficView": { "$path": "plugin/TrafficView.luau" },
+    "Traffic": { "$path": "plugin/Traffic.luau" },
+    "Autotune": { "$path": "plugin/Autotune.luau" },
+    "Tune": { "$path": "tools/tune.luau" },
+    "Network": { "$path": "src/Network.luau" },
+    "Compiler": { "$path": "plugin/Compiler.luau" },
+    "Profile": { "$path": "plugin/Profile.luau" },
+    "Analyze": { "$path": "plugin/Analyze.luau" },
+    "Generator": { "$path": "tools/generator.luau" },
+    "Serializer": { "$path": "src/Serializer.luau" }
+  }
+}

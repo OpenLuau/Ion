@@ -1,0 +1,319 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 2856" font-family="Segoe UI,Arial,sans-serif"><title>Server → one client</title><rect width="100%" height="100%" fill="#101825"/>
+<text x="30" y="44" font-size="27" fill="#e9eff7" font-weight="750" text-anchor="start">Server → one client</text>
+<text x="30" y="74" font-size="16" fill="#afc0d4" font-weight="500" text-anchor="start">Median send + receive per burst   /   30 samples   /   1× = fastest in each row</text>
+<text x="462" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">1×</text>
+<text x="602" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">2×</text>
+<text x="742" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">3×</text>
+<text x="802" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">5×</text>
+<text x="952" y="108" font-size="14" fill="#a3b7cf" font-weight="500" text-anchor="middle">10×+</text>
+<rect x="20" y="118" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="139" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Blink   /   Entities   ·   static   ·   1000 sends</text>
+<path d="M462 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 155v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="174" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="157" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="174" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   5.934 ms</text>
+<text x="196" y="202" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="185" width="634.36" height="24" rx="4" fill="#087435"/>
+<text x="223" y="202" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">6.48×   ·   38.444 ms</text>
+<text x="196" y="230" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="213" width="690.51" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="230" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">8.35×   ·   49.550 ms</text>
+<text x="196" y="258" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="241" width="715.15" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="258" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">9.17×   ·   54.422 ms</text>
+<text x="196" y="286" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="269" width="740.00" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="286" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">10.98×   ·   65.139 ms</text>
+<rect x="20" y="309" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="330" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Blink   /   Booleans   ·   static   ·   1000 sends</text>
+<path d="M462 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 346v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="365" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="348" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="365" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   4.312 ms</text>
+<text x="196" y="393" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="376" width="606.26" height="24" rx="4" fill="#087435"/>
+<text x="223" y="393" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">5.54×   ·   23.899 ms</text>
+<text x="196" y="421" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="404" width="740.00" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="421" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">10.29×   ·   44.388 ms</text>
+<text x="196" y="449" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="432" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="449" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">12.27×   ·   52.910 ms</text>
+<text x="196" y="477" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="460" width="740.00" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="477" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">12.62×   ·   54.422 ms</text>
+<rect x="20" y="500" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="521" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   SingleValue   ·   static   ·   200 sends</text>
+<path d="M462 537v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 537v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 537v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 537v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 537v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="556" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="539" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="556" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.033 ms</text>
+<text x="196" y="584" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="567" width="336.56" height="24" rx="4" fill="#087435"/>
+<text x="223" y="584" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.62×   ·   0.054 ms</text>
+<text x="196" y="612" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="595" width="388.11" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="612" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.99×   ·   0.066 ms</text>
+<text x="196" y="640" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="623" width="421.86" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="640" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.23×   ·   0.074 ms</text>
+<text x="196" y="668" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="651" width="547.83" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="668" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.59×   ·   0.120 ms</text>
+<rect x="20" y="691" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="712" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   SingleValue   ·   moving   ·   200 sends</text>
+<path d="M462 728v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 728v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 728v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 728v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 728v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="747" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="730" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="747" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.029 ms</text>
+<text x="196" y="775" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="758" width="330.34" height="24" rx="4" fill="#087435"/>
+<text x="223" y="775" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.57×   ·   0.046 ms</text>
+<text x="196" y="803" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="786" width="379.90" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="803" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.93×   ·   0.056 ms</text>
+<text x="196" y="831" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="814" width="404.19" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="831" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.10×   ·   0.061 ms</text>
+<text x="196" y="859" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="842" width="548.87" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="859" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.63×   ·   0.106 ms</text>
+<rect x="20" y="882" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="903" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Mixed   ·   static   ·   200 sends</text>
+<path d="M462 919v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 919v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 919v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 919v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 919v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="938" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="921" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="938" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.084 ms</text>
+<text x="196" y="966" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="949" width="409.47" height="24" rx="4" fill="#087435"/>
+<text x="223" y="966" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.14×   ·   0.180 ms</text>
+<text x="196" y="994" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="977" width="524.51" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="994" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.96×   ·   0.249 ms</text>
+<text x="196" y="1022" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="1005" width="554.42" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="1022" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.81×   ·   0.321 ms</text>
+<text x="196" y="1050" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="1033" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="1050" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">15.06×   ·   1.267 ms</text>
+<rect x="20" y="1073" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="1094" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Mixed   ·   moving   ·   200 sends</text>
+<path d="M462 1110v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 1110v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 1110v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 1110v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 1110v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="1129" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="1112" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="1129" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.120 ms</text>
+<text x="196" y="1157" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="1140" width="293.16" height="24" rx="4" fill="#087435"/>
+<text x="223" y="1157" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.31×   ·   0.158 ms</text>
+<text x="196" y="1185" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="1168" width="367.11" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="1185" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.84×   ·   0.221 ms</text>
+<text x="196" y="1213" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="1196" width="441.82" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="1213" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.37×   ·   0.286 ms</text>
+<text x="196" y="1241" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="1224" width="719.77" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="1241" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">9.33×   ·   1.124 ms</text>
+<rect x="20" y="1264" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="1285" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Entities   ·   static   ·   200 sends</text>
+<path d="M462 1301v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 1301v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 1301v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 1301v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 1301v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="1320" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="1303" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="1320" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   1.218 ms</text>
+<text x="196" y="1348" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="1331" width="599.85" height="24" rx="4" fill="#087435"/>
+<text x="223" y="1348" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">5.33×   ·   6.491 ms</text>
+<text x="196" y="1376" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="1359" width="670.72" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="1376" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">7.69×   ·   9.369 ms</text>
+<text x="196" y="1404" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="1387" width="717.25" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="1404" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">9.24×   ·   11.258 ms</text>
+<text x="196" y="1432" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="1415" width="737.68" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="1432" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">9.92×   ·   12.088 ms</text>
+<rect x="20" y="1455" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="1476" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Entities   ·   moving   ·   200 sends</text>
+<path d="M462 1492v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 1492v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 1492v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 1492v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 1492v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="1511" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="1494" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="1511" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   3.011 ms</text>
+<text x="196" y="1539" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="1522" width="455.48" height="24" rx="4" fill="#087435"/>
+<text x="223" y="1539" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.47×   ·   7.429 ms</text>
+<text x="196" y="1567" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="1550" width="515.50" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="1567" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.90×   ·   8.720 ms</text>
+<text x="196" y="1595" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="1578" width="537.52" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="1595" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.25×   ·   9.787 ms</text>
+<text x="196" y="1623" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="1606" width="571.60" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="1623" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">4.39×   ·   13.206 ms</text>
+<rect x="20" y="1646" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="1667" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Booleans   ·   static   ·   200 sends</text>
+<path d="M462 1683v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 1683v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 1683v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 1683v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 1683v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="1702" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="1685" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="1702" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.676 ms</text>
+<text x="196" y="1730" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="1713" width="649.98" height="24" rx="4" fill="#087435"/>
+<text x="223" y="1730" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">7.00×   ·   4.732 ms</text>
+<text x="196" y="1758" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="1741" width="740.00" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="1758" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">13.01×   ·   8.792 ms</text>
+<text x="196" y="1786" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="1769" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="1786" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">14.27×   ·   9.646 ms</text>
+<text x="196" y="1814" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="1797" width="740.00" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="1814" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">15.30×   ·   10.345 ms</text>
+<rect x="20" y="1837" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="1858" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Booleans   ·   moving   ·   200 sends</text>
+<path d="M462 1874v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 1874v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 1874v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 1874v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 1874v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="1893" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="1876" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="1893" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   2.817 ms</text>
+<text x="196" y="1921" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="1904" width="439.32" height="24" rx="4" fill="#087435"/>
+<text x="223" y="1921" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">2.35×   ·   6.626 ms</text>
+<text x="196" y="1949" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="1932" width="532.53" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="1949" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.08×   ·   8.688 ms</text>
+<text x="196" y="1977" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="1960" width="547.07" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="1977" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.57×   ·   10.054 ms</text>
+<text x="196" y="2005" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="1988" width="566.82" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="2005" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">4.23×   ·   11.908 ms</text>
+<rect x="20" y="2028" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="2049" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Strings   ·   static   ·   200 sends</text>
+<path d="M462 2065v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 2065v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 2065v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 2065v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 2065v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="2084" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="2067" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="2084" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.159 ms</text>
+<text x="196" y="2112" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="2095" width="740.00" height="24" rx="4" fill="#087435"/>
+<text x="223" y="2112" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">15.44×   ·   2.455 ms</text>
+<text x="196" y="2140" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="2123" width="740.00" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="2140" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">19.10×   ·   3.037 ms</text>
+<text x="196" y="2168" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="2151" width="740.00" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="2168" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">19.36×   ·   3.080 ms</text>
+<text x="196" y="2196" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="2179" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="2196" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">9192.28×   ·   1,462.033 ms</text>
+<rect x="20" y="2219" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="2240" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Strings   ·   moving   ·   200 sends</text>
+<path d="M462 2256v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 2256v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 2256v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 2256v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 2256v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="2275" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="2258" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="2275" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   1.987 ms</text>
+<text x="196" y="2303" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="2286" width="292.87" height="24" rx="4" fill="#087435"/>
+<text x="223" y="2303" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.31×   ·   2.596 ms</text>
+<text x="196" y="2331" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="2314" width="311.98" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="2331" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.44×   ·   2.867 ms</text>
+<text x="196" y="2359" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="2342" width="332.11" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="2359" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.59×   ·   3.153 ms</text>
+<text x="196" y="2387" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="2370" width="740.00" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="2387" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1037.39×   ·   2,061.705 ms</text>
+<rect x="20" y="2410" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="2431" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Vectors   ·   static   ·   200 sends</text>
+<path d="M462 2447v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 2447v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 2447v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 2447v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 2447v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="2466" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="2449" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="2466" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.456 ms</text>
+<text x="196" y="2494" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="2477" width="536.03" height="24" rx="4" fill="#087435"/>
+<text x="223" y="2494" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.20×   ·   1.459 ms</text>
+<text x="196" y="2522" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="2505" width="589.60" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="2522" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">4.99×   ·   2.273 ms</text>
+<text x="196" y="2550" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="2533" width="598.24" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="2550" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">5.27×   ·   2.405 ms</text>
+<text x="196" y="2578" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="2561" width="618.88" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="2578" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">5.96×   ·   2.718 ms</text>
+<rect x="20" y="2601" width="960" height="31" rx="5" fill="#1e2b40"/>
+<text x="32" y="2622" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="start">Satset   /   Vectors   ·   moving   ·   200 sends</text>
+<path d="M462 2638v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M602 2638v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M742 2638v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M802 2638v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<path d="M952 2638v140" stroke="#40516b" stroke-dasharray="3 4"/>
+<text x="196" y="2657" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Ion</text>
+<rect x="212" y="2640" width="250.00" height="24" rx="4" fill="#a82b65"/>
+<text x="223" y="2657" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.00×   ·   0.722 ms</text>
+<text x="196" y="2685" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Blink</text>
+<rect x="212" y="2668" width="379.91" height="24" rx="4" fill="#087435"/>
+<text x="223" y="2685" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">1.93×   ·   1.392 ms</text>
+<text x="196" y="2713" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Packet</text>
+<rect x="212" y="2696" width="534.90" height="24" rx="4" fill="#6846bd"/>
+<text x="223" y="2713" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.16×   ·   2.284 ms</text>
+<text x="196" y="2741" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">Zap</text>
+<rect x="212" y="2724" width="537.72" height="24" rx="4" fill="#a45100"/>
+<text x="223" y="2741" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.26×   ·   2.352 ms</text>
+<text x="196" y="2769" font-size="16" fill="#e9eff7" font-weight="700" text-anchor="end">ByteNet</text>
+<rect x="212" y="2752" width="554.04" height="24" rx="4" fill="#00688a"/>
+<text x="223" y="2769" font-size="15" fill="#ffffff" font-weight="650" text-anchor="start">3.80×   ·   2.744 ms</text>
+<text x="30" y="2807" font-size="15" fill="#b4c4d8" font-weight="500" text-anchor="start">Lower is faster. Scale compresses after 3×. Bars stop at 10×. Labels show the full ratio.</text>
+<text x="30" y="2831" font-size="15" fill="#b4c4d8" font-weight="500" text-anchor="start">DNF = incomplete delivery. Headless Luau   /   native -O2   /   Intel Core Ultra 7 255H</text>
+</svg>

@@ -1,0 +1,6 @@
+{
+  "name": "Serializer",
+  "tree": {
+    "$path": "src/Serializer.luau"
+  }
+}
