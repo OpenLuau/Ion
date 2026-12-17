@@ -78,3 +78,11 @@ jobs:
 
       - name: Test AOT CLI
         run: python3 tools/test_cli.py lune run tools/ion.luau
+
+      - name: Test benchmark pipeline
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Verify benchmark contract gate
+        env:
+          BENCH_CAP: "30"
+        run: python3 bench/benchmark.py --verify
