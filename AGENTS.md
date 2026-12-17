@@ -1,104 +1,117 @@
 # Working with Ion
 
-Ion is a Roblox networking library. Start with [the runnable protocol](README.md#quick-start) and the [API reference](docs/API.md). For runtime or tooling work, jump to [Changing Ion](#changing-ion). Run commands from the repository root.
+Ion is a Roblox and Luau networking library. Start with the [quick start](README.md#quick-start) and the [API reference](docs/API.md). For runtime or tooling work, jump to [Changing Ion](#changing-ion). Run all commands from the repository root.
 
 ## Evaluate and install
 
-- Check whether the game already uses a protocol, code generator or replication framework. Reuse it when it meets the requirements. Ion covers typed messages, queries, serialization and optional batching. It does not manage persistent state, player permissions or rate limits.
-- Inspect [default.project.json](default.project.json) for the exact runtime hierarchy. Map its root ModuleScript to `ReplicatedStorage.Ion` and preserve its four children. Do not copy plugin, CLI, benchmark or test modules into the game. A project that only needs codecs can use [serializer.project.json](serializer.project.json).
-- To verify a checkout without Studio, run `lune run tools/check`. To build the runtime, run `rojo build default.project.json -o Ion.rbxm`. Do not assume a published package name or a global CLI.
-- Check a new integration in Play. Require the protocol once on each side, register the client listener before sending a ready signal, then verify the response and both sets of counters. A successful build alone does not exercise delivery.
+Check whether the project already uses a networking or serialization layer before adding Ion. Ion handles typed schemas, binary codecs, columnar SoA, copy-on-write deltas, batched channel delivery, and RPCs over two remotes per network. It does not manage persistent storage, player permissions, or rate limits.
+
+Inspect [default.project.json](default.project.json) for the standalone `Ion.rbxm` root model packaging `src/`. Projects that only need standalone codecs without remotes or Heartbeat scheduling can build [serializer.project.json](serializer.project.json), which exposes `serializer/init.luau` and the six codec submodules (`Codecs`, `Cursor`, `Plan`, `Safety`, `SoA`, `Delta`). Do not copy CLI, benchmark, or test scripts into a game.
+
+To verify a checkout locally without Studio, run `lune run tools/check`. To build the Roblox models, run `rojo build default.project.json -o Ion.rbxm` or `rojo build serializer.project.json -o IonCodecs.rbxm`.
 
 ## Using Ion in a game
 
-1. Find the existing network with `rg -n 'Ion\.create|Ion\.toServer|Ion\.toClient|Ion\.query' -g '*.luau'`. Follow its schema, options and module paths. Search for the event name on **both peers** before changing it.
-2. Decide who owns the state, who needs the update, whether loss is acceptable and the maximum payload. Send the smallest input the server needs to decide the outcome.
-3. Define each channel once in a shared ModuleScript. Require it on the server at startup. Connect client listeners before requesting initial state. Early events are not replayed.
+1. Search for an existing network definition with `Ion.net`, `Ion.toServer`, `Ion.toClient`, or `Ion.rpc` before adding channels. Check both peers before renaming a channel or changing its payload types.
+2. Define each protocol once in a shared ModuleScript in `ReplicatedStorage`. Require it on the server at startup, and register client listeners before sending initial ready signals.
+3. All channel and controller functions use dot-call syntax (no `self` parameter), so local hoisting like `local sendMove = net.Move.send` works directly.
 
-| Intent | Declaration | Sender → receiver |
-|---|---|---|
-| Client requests an action | `Ion.toServer(codec)` | Client `:Fire(value)` → server `:OnServer(function(player, value) … end)` |
-| Server updates one client | `Ion.toClient(codec)` | Server `:FireClient(player, value)` → client `:OnClient(function(value) … end)` |
-| Client needs a reply | `Ion.query(request, response)` | Client `:Invoke(value, seconds)` → server `:OnInvoke(function(player, value) … end)` |
+| Intent | Declaration | Sender and receiver |
+| --- | --- | --- |
+| Client sends to server | `Ion.toServer(c1?, ..., c8?, settings?)` | Client `ch.send(...)` -> server `ch.on(fn)` or `ch.onAsync(fn)` |
+| Server sends to clients | `Ion.toClient(c1?, ..., c8?, settings?)` | Server `ch.send(p, ...)`, `ch.broadcast(...)`, `ch.sendList(list, ...)`, `ch.sendExcept(p, ...)` -> client `ch.on(fn)` or `ch.onAsync(fn)` |
+| Client calls server RPC | `Ion.rpc(reqCodec, resCodec, settings?)` | Client `ch.call(req, timeout?) -> res` -> server `ch.handle(function(player, req) return res end)` |
 
-- Use the server callback's `player`. Check ownership, permissions, current state and request frequency before applying changes. A valid codec only establishes that the value fits its schema.
-- Wrap yielding queries in `pcall` and pass an explicit timeout. The network's `timeout` controls startup. Queries send immediately, so flush first if a query depends on a queued event.
-- Disconnect subscriptions when their owner goes away. Only the network owner should call `net:Destroy()`. Destruction discards queued sends and invalidates bound senders.
+Validate game authority in every server handler. Ion validates every inbound client frame atomically before invoking any callback, but a valid wire buffer only proves the payload matches its schema, not that the player is allowed to act.
 
-For a first network, use the [complete client and server example](README.md#quick-start). For generated bindings, keep the **codec map** separate from the **channel declarations**.
+Use `ch.on` for short, non-yielding listeners and `ch.onAsync` for listeners that yield (runs on pooled coroutines). Always pass an explicit timeout to `ch.call(req, timeout)` and wrap calls in `pcall`. Only the network owner should call `net.destroy()`, which disconnects remotes, cancels pending RPCs, and blocks further sends.
 
-~~~luau
--- Schema.luau • input to the CLI or Studio plugin
-return function(S)
-    return {
-        SelectSlot = S.u8,
-        Inventory = S.array(S.u16, 64),
-    }
+For optional full-network AOT codegen, separate the schema factory into a self-contained module:
+
+```luau
+-- Schema.luau (executed in Lune without Roblox game globals)
+return function(Ion)
+	return {
+		SelectSlot = Ion.toServer(Ion.u8),
+		Inventory = Ion.toClient(Ion.array(Ion.u16, 64)),
+		Lookup = Ion.rpc(Ion.u16, Ion.bool),
+	}
 end
-~~~
+```
 
-~~~luau
--- Protocol.luau • alongside Ion, Schema and Compiled
+```luau
+-- Protocol.luau
 local Ion = require(script.Parent.Ion)
-local codecs = require(script.Parent.Schema)(Ion.Serializer)
+local schema = require(script.Parent.Schema)(Ion)
 
-return Ion.create("Inventory", {
-    SelectSlot = Ion.toServer(codecs.SelectSlot),
-    Inventory = Ion.toClient(codecs.Inventory),
-}, Ion.batched(require(script.Parent.Compiled)))
-~~~
+return Ion.net("Inventory", schema, {
+	compiled = require(script.Parent.Compiled),
+})
+```
 
-Generate the sibling module with `lune run tools/ion compile path/to/Schema.luau`. The compiler executes the factory. Keep it trusted, self-contained and deterministic. Omit the third argument to `Ion.create` for checked immediate delivery without generated code. See [CLI flags and CI](docs/cli.md#tuning-and-ci).
+Compile with `lune run tools/ion compile path/to/Schema.luau`. Omit `{ compiled = ... }` to run pure-Luau Ion v2 with zero build step. Both paths produce bit-for-bit identical wire bytes. See [docs/cli.md](docs/cli.md) for CLI flags and CI checks.
 
-## Choosing a delivery path
+## Choosing a delivery and compression path
 
-| Workload | Start here | Watch for |
-|---|---|---|
-| Identical update for multiple players | `:FireAll(value)`, `:FireExcept(player, value)` or `:FireList(players, value)` | Use distinct recipients. Keep private state out of broadcasts. |
-| Frequent small events | `batch = true` or `Ion.batched(compiled)` | Encoding happens on send. Queues flush on Heartbeat, overflow or `:Flush()`. Flushing every call defeats batching. |
-| Hot client input loop | Bind `local send = net.SelectSlot:Sender()` once, then call `send(slot)` | Still one logical event per call. |
-| Dense list of fixed-size events | `:FireMany(values)` or `:FireClientMany(player, values)` | Split at `net:Describe().events` → matching event's `bulkLimit`. Zero means use ordinary sends. Use an array codec for one logical message. |
-| Replaceable snapshots | `{ unreliable = true }` on the event | Include a sequence number and reject stale updates. Keep purchases and state transitions reliable. |
-| Repeated identical reliable values | Measure `shareRepeats = true` with batching and matching compiled bindings | Received tables can be shared and frozen. Changing data can cost more. Incompatible with `trustedSend`. |
+Messages batch into recycled peer cursors by default and flush each Heartbeat, on overflow, or when you call `net.flush()`. Pass `{ immediate = true }` on a channel or network only when a message cannot wait for the next Heartbeat.
 
-Keep checked writes by default. Use `sync = true` only for short, non-yielding handlers. It excludes `pooled`. For fewer callbacks, use a [batch listener](docs/API.md#receive-a-list) instead of subscribing twice.
+Outbound writes trust Luau `--!strict` types by default while enforcing frame size limits. Pass `{ validate = true }` on `Ion.net` to enable runtime outbound type and bounds checks with atomic cursor rollback on error. Pass `{ stats = true }` to populate `net.stats()` counters (disabled by default for zero overhead).
 
-**Size before tuning.** Bound strings in bytes and arrays in elements. Use dense one-based arrays. `S.struct` rejects extra fields. Use `S.pick` for intentional projection. Check [coordinate ranges](docs/API.md#serializer) before quantizing. Ordinary frames including headers are limited to 65,536 B reliable or 960 B unreliable. IDs 1–254 cost one byte, larger IDs cost three. The 8 KiB reliable batch target is also the bulk-send limit.
+For bandwidth-heavy state, combine the built-in compression layers before inventing custom packing:
 
-**Diagnose before changing settings.** Compare `:Describe()` on both peers for IDs, direction, reliability, signature, compilation and size limits. Sample `:Stats()` or Studio **Ion → Traffic** outside hot loops. Counters measure logical payload bytes and intended recipients. Use captured buffers for actual encoded sizes.
+- **Bit-header hoisting:** `Ion.struct` automatically packs `bool`, `opt` flags, `bits(n)`, and small `enum` fields into a leading bit-header.
+- **Quantized spatial codecs:** Use `Ion.vec3f16`, `Ion.vec3Q(step, packed?)`, `Ion.rot32`, `Ion.rot48`, and `Ion.cframeQ(posCodec, rotCodec?)` when full `f32` precision is unnecessary.
+- **Columnar snapshots:** Use `Ion.soa(Entity, { max = ..., delta = { "id" } })` (row output) or `Ion.soaColumns(Entity, ...)` (column-table output) to group identical fields contiguously for Zstd compression.
+- **Copy-on-write deltas:** Wrap `struct`, `map`, or `keyedArray` codecs with `Ion.delta(codec, { epsilon = ... })` so unchanged records emit zero bytes and receivers clone only modified subtables.
+
+Bound all strings in bytes and all arrays in elements. Reliable frames cap at 65,536 B and unreliable frames cap at 960 B (use `{ unreliable = true }` with a sequence number for replaceable snapshots).
 
 ## Changing Ion
 
-| Change | Start in | Regression coverage |
-|---|---|---|
-| Public API and inference | `src/Ion.luau` | `tests/TypeContracts.luau` and [API reference](docs/API.md) |
-| Validation, layout and signatures | `src/Serializer.luau` | `tests/Serializer_Test.luau`, `tests/Compiled_Test.luau` |
-| IDs, queues, decoding, subscriptions and queries | `src/Network.luau` | `tests/Network_Test.luau`, `tests/Integration_Test.luau` |
-| Roblox instances and scheduling | `src/Transport.luau`, `src/Dispatch.luau` | Portable transport doubles plus [Studio checks](CONTRIBUTING.md#studio-checks) |
-| Generated code and tooling | `tools/generator.luau`, `tools/ion.luau`, `plugin/Compiler.luau` | CLI and plugin parity, ordinary and compiled peers |
+### Module map
 
-- Keep the runtime standalone. Only the transport owns replicated instances. Preserve strict Luau inference, avoid casts and keep `any` confined to dynamic boundaries.
-- Treat IDs, directions, reliability, signatures and negotiated framing as a shared contract. Adding an alphabetically earlier event can renumber unpinned IDs. Check both peers and document any coordinated rollout.
-- Test exact limits, one over, truncation, trailing bytes and invalid values. A malformed final event must prevent **all** callbacks for that frame. A failed local send must leave earlier valid events intact.
-- For queue changes, interleave broadcasts and private sends. Verify order, recipients, counters, disconnects, handler errors and teardown. For repeat sharing, mutate the same input table between sends.
-- Compare ordinary and compiled bytes and decoded values. Regenerate fixtures with `lune run tools/ion compile tests/fixtures/Schema.luau`. Never hand-edit `Compiled.luau` or bundled CLI output.
+| Module | Responsibility |
+| --- | --- |
+| `src/init.luau` | Root public API, Luau New Solver type functions (`Infer`, `InferStruct`, `InferEnum`, `Channels`), `Ion.net`, `toServer`, `toClient`, `rpc` |
+| `src/Codecs.luau` | Primitives, quantized spatial codecs, combinators (`struct`, `opt`, `tagged`, `array`, `fixedArray`, `map`, `keyedArray`), `encode`, `decode`, `decodeSafe` |
+| `src/Cursor.luau` | Recycled growing write cursors, LEB128 varint/zigzag, `f16`, `rot32`/`rot48` quaternion packing |
+| `src/Plan.luau` | Deterministic canonical struct layout planner shared by runtime codecs and AOT codegen |
+| `src/Safety.luau` | `LIMITS` presets (`NET`, `UNRELIABLE`, `STANDALONE`), bounds, item, string, depth, and padding checks |
+| `src/SoA.luau` | Columnar Structure-of-Arrays transposition (`Ion.soa`, `Ion.soaColumns`) and delta-coded integer columns |
+| `src/Delta.luau` | Copy-on-write diff and patch codecs (`Ion.delta`) for `struct`, `map`, and key-addressed `keyedArray` |
+| `src/Network.luau` | Channel registry, handshake (`ion/v2.1|...`), batched per-peer queues, atomic server validation, single-pass client decode, RPCs, stats, teardown |
+| `src/Transport.luau` | Roblox `RemoteEvent`, `UnreliableRemoteEvent`, `RunService.Heartbeat`, and `Players` lifecycle bridge |
+| `src/Parallel.luau` | Optional 3-layer Parallel Luau Actor pools, `SharedTable` outboxes, `frameCodec`, and worker message bridges (with portable fallbacks) |
+| `src/Dispatch.luau` | Pooled coroutine runner used by `ch.onAsync` |
+| `serializer/init.luau` | Standalone codec entrypoint packaged by `serializer.project.json` |
+| `tools/generator.luau` | Codec and layout AOT code emitter |
+| `tools/soaDeltaGen.luau` | AOT code emitter for `Ion.soa`, `Ion.soaColumns`, and `Ion.delta` |
+| `tools/netGenerator.luau` | Full-network AOT emitter (`Compiled.create`) |
+| `tools/ion.luau` | Lune CLI (`compile`, `check`, `-o`, `--force`, `--strict`) |
 
-### Verify the affected paths
+### Engineering invariants
+
+- Keep `src/` standalone with zero external runtime dependencies. Only `src/Transport.luau` and `src/Parallel.luau` (guarded with portable fallbacks) touch Roblox services and instances.
+- Preserve strict Luau New Solver inference across `src/init.luau`, `serializer/init.luau`, and `tests/TypeContracts.luau`. Keep `any` confined to dynamic codec boundaries.
+- Treat wire bytes, canonical struct field order, channel IDs, handshake strings, and limits as a shared protocol contract. Any change to `src/Plan.luau`, `src/Codecs.luau`, `src/SoA.luau`, `src/Delta.luau`, or `src/Network.luau` must maintain 100% bit-for-bit parity between runtime and AOT output (`tests/v2_aot_parity.luau`).
+- Test exact limits, one-over limits, truncation, trailing bytes, non-canonical varints, non-zero padding bits, and NaN/Inf floats. A malformed final event in a frame must drop the entire frame with zero leaked callbacks.
+- Never hand-edit generated AOT fixtures. Regenerate them with `lune run tools/ion compile tests/fixtures/Schema.luau -o tests/fixtures/Compiled.luau`.
+
+### Verification table
+
+Run every applicable check from the repository root before opening a PR or committing (mirrored in `.github/workflows/ci.yml`):
 
 | Scope | Command |
-|---|---|
-| Runtime or generated code | `lune run tools/check` |
-| Generated fixture freshness | `lune run tools/ion check tests/fixtures/Schema.luau` |
-| Plugin or shared compiler | `lune run tools/checkPlugin` |
-| CLI or shared compiler | `python tools/test_cli.py lune run tools/ion.luau` |
-| Luau formatting | `python tools/format.py --check` |
+| --- | --- |
+| Runtime, codecs, New Solver types, and AOT wire parity (`-O2` and `--codegen -O2`) | `lune run tools/check -- --require-types` |
+| Generated fixture freshness | `lune run tools/ion check tests/fixtures/Schema.luau -o tests/fixtures/Compiled.luau` |
+| CLI behavior and safety checks | `python3 tools/test_cli.py` |
+| Python benchmark and pipeline unit tests | `python3 -m unittest discover -s tests` |
+| 64-check multi-adapter benchmark contract gate | `python3 bench/benchmark.py --verify` |
+| Luau formatting | `stylua --check .` |
 
-The portable suite deliberately triggers listener errors. Check the final pass line and exit status. Type-check public changes with the new Luau solver. See [Contributing](CONTRIBUTING.md) for formatting and builds.
-
-For performance work, follow [the pinned benchmark procedure](BENCHMARKS.md#reproduce-the-chart). Use `--out` for experiments to preserve published results. Hold inputs, validation and delivery semantics constant when isolating a change. Report settings, slower cases and incomplete deliveries. Separate static from moving inputs and headless processing from Studio transport. Refresh the CSV, charts, tables and summary together when publishing.
+For Roblox-only types (`CFrame`, `Color3`, `Vector2`, `Vector3`) and Rojo builds, see [CONTRIBUTING.md](CONTRIBUTING.md#studio-checks).
 
 ## Performance changes
 
-Use `python tools/scenarios.py --against HEAD --passes 15` for working tree changes. After committing, pass the earlier revision instead. Compare each group and the slowest regressions alongside the [upstream suite](BENCHMARKS.md). Keep identical workloads and delivery checks on both revisions. Run CPU benchmarks one at a time. The published chart requires three rounds of ten passes. Report absolute medians as well as the normalized ratios.
-
-For changes to Actor routing, build `rojo build parallel.project.json -o IonParallel.rbxl` and run it in Studio. Check `IONPAR done` and compare small and large jobs. Keep the serial default and report [Studio and headless timings](docs/Performance.md) separately.
+Follow the benchmark workflow in [BENCHMARKS.md](BENCHMARKS.md#reproducing-the-benchmarks). Run CPU benchmarks one at a time on a quiet machine, verify both `-O2` interpreter and `--codegen -O2` native codegen, and report both absolute medians and normalized ratios. Do not commit experimental benchmark artifacts or built `.rbxm`/`.rbxl` files.
