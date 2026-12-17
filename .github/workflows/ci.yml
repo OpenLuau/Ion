@@ -65,3 +65,6 @@ jobs:
           rojo build default.project.json -o "$RUNNER_TEMP/Ion.rbxm"
           rojo build serializer.project.json -o "$RUNNER_TEMP/IonSerializer.rbxm"
           rojo build tests.project.json -o "$RUNNER_TEMP/IonTests.rbxl"
+
+      - name: Test AOT CLI
+        run: python3 tools/test_cli.py lune run tools/ion.luau
