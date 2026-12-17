@@ -59,12 +59,22 @@ jobs:
       - name: Run portable checks and Luau New Solver type contracts
         run: lune run tools/check -- --require-types
 
-      - name: Verify Rojo builds
+      - name: Verify Rojo builds and parallel type contracts
         run: |
           set -euo pipefail
           rojo build default.project.json -o "$RUNNER_TEMP/Ion.rbxm"
           rojo build serializer.project.json -o "$RUNNER_TEMP/IonSerializer.rbxm"
           rojo build tests.project.json -o "$RUNNER_TEMP/IonTests.rbxl"
+          rojo build parallel.project.json -o "$RUNNER_TEMP/IonParallel.rbxl"
+          rojo sourcemap parallel.project.json -o "$RUNNER_TEMP/parallel_sourcemap.json"
+          luau-lsp analyze \
+            --flag:LuauSolverV2=true \
+            --sourcemap "$RUNNER_TEMP/parallel_sourcemap.json" \
+            "--definitions=$LUAU_LSP_DEFS" \
+            bench/parallel/SharedWorkload.luau \
+            bench/parallel/FanoutWorker.server.luau \
+            bench/parallel/InboundWorker.server.luau \
+            bench/parallel/ParallelBench.server.luau
 
       - name: Test AOT CLI
         run: python3 tools/test_cli.py lune run tools/ion.luau
