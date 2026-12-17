@@ -135,6 +135,7 @@ local NETWORK_ONLY: { [string]: boolean } = {
 	createOutbox = true,
 	createPool = true,
 	attachWorker = true,
+	inst = true,
 }
 
 for k, v in IonCodecs :: { [string]: any } do

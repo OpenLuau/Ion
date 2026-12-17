@@ -11,6 +11,7 @@ remotes and starts no Heartbeat loops until you call [Ion.net].
 
 local Codecs = require("@self/Codecs")
 local Delta = require("@self/Delta")
+local Instances = require("@self/Instances")
 local Network = require("@self/Network")
 local Parallel = require("@self/Parallel")
 local Safety = require("@self/Safety")
@@ -587,6 +588,8 @@ local Ion = {
 	str = Codecs.str :: (maxBytes: number?) -> Codec<string>,
 	--- Length-prefixed raw `buffer` codec with inferred length prefix from `maxBytes`.
 	bytes = Codecs.bytes :: (maxBytes: number?) -> Codec<buffer>,
+	--- Opt-in [Instance] reference codec checked with `IsA(className)` on the server (reliable event channels only).
+	inst = Instances.codec :: (className: string?) -> Codec<Instance?>,
 
 	-- Roblox & domain compression codecs
 

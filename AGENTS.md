@@ -75,6 +75,7 @@ Bound all strings in bytes and all arrays in elements. Reliable frames cap at 65
 | `src/init.luau` | Root public API, Luau New Solver type functions (`Infer`, `InferStruct`, `InferEnum`, `Channels`), `Ion.net`, `toServer`, `toClient`, `rpc` |
 | `src/Codecs.luau` | Primitives, quantized spatial codecs, combinators (`struct`, `opt`, `tagged`, `array`, `fixedArray`, `map`, `keyedArray`), `encode`, `decode`, `decodeSafe` |
 | `src/Cursor.luau` | Recycled growing write cursors, LEB128 varint/zigzag, `f16`, `rot32`/`rot48` quaternion packing |
+| `src/Instances.luau` | Opt-in `Ion.inst` codec; references travel in one list beside the batched frame |
 | `src/Plan.luau` | Deterministic canonical struct layout planner shared by runtime codecs and AOT codegen |
 | `src/Safety.luau` | `LIMITS` presets (`NET`, `UNRELIABLE`, `STANDALONE`), bounds, item, string, depth, and padding checks |
 | `src/SoA.luau` | Columnar Structure-of-Arrays transposition (`Ion.soa`, `Ion.soaColumns`) and delta-coded integer columns |

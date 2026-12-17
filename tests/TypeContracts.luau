@@ -52,6 +52,7 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 		Ready = Ion.toServer(Ion.bool),
 		Batch6 = Ion.toServer(Ion.u8, Ion.u16, Ion.u32, Ion.bool, Ion.f32, Ion.str(16), { unreliable = true }),
 		Snapshot8 = Ion.toClient(Ion.u8, Ion.u16, Ion.u32, Ion.i8, Ion.i16, Ion.i32, Ion.bool, Ion.str(16), { immediate = true }),
+		Grab = Ion.toServer(Ion.u16, Ion.inst("BasePart")),
 		Lookup = Ion.rpc(Ion.u16, Sample),
 	}
 	local frames = Ion.frameCodec(schema)
@@ -91,11 +92,15 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 		net.Batch6.on(function(sender: Player, a: number, b: number, c: number, d: boolean, e: number, f: string)
 			print(sender.Name, a, b, c, d, e, f)
 		end)
+		net.Grab.on(function(sender: Player, id: number, part: Instance?)
+			print(sender.Name, id, if part ~= nil then part.Name else "not visible")
+		end)
 		net.Lookup.handle(function(_sender: Player, id: number): SampleRow
 			return { id = id, active = true, action = "Idle" }
 		end)
 	elseif not isServer then
 		net.Ready.send(true)
+		net.Grab.send(1, nil)
 		net.Ready.sendMany({ true, false })
 		net.Move.send(1, Vector3.new(1, 2, 3))
 		net.Batch6.send(1, 2, 3, true, 1.5, "hi")

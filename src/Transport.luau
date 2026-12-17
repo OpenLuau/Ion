@@ -21,13 +21,14 @@ export type Bridge = {
 	activePeers: { [any]: boolean }?,
 	send: (player: Player?, data: buffer, unreliable: boolean) -> (),
 	sendParallel: ((player: Player?, data: buffer, unreliable: boolean) -> ())?,
+	sendRefs: ((player: Player?, data: buffer, refs: { any }) -> ())?,
 	wake: (() -> ())?,
 	onLeave: ((callback: (Player) -> ()) -> ())?,
 	dispatch: ((callback: (...any) -> (), ...any) -> ())?,
 	close: () -> (),
 }
 
-function Transport.open(name: string, signature: string, timeout: number, receive: (Player?, unknown, boolean) -> (), onFrame: (() -> ())?, parallelOpts: ParallelTransportOpts?): Bridge
+function Transport.open(name: string, signature: string, timeout: number, receive: (Player?, unknown, boolean) -> (), onFrame: (() -> ())?, parallelOpts: ParallelTransportOpts?, onRefs: ((Player?, unknown, unknown) -> ())?): Bridge
 	local RunService = game:GetService("RunService")
 	local Storage = game:GetService("ReplicatedStorage")
 	local Players = game:GetService("Players")
@@ -84,9 +85,17 @@ function Transport.open(name: string, signature: string, timeout: number, receiv
 			unreliableInst = unrel
 			table.insert(
 				connections,
-				rel.OnServerEvent:Connect(function(player, data)
-					receive(player, data, false)
-				end)
+				rel.OnServerEvent:Connect(if onRefs == nil
+					then function(player, data)
+						receive(player, data, false)
+					end
+					else function(player, data, refs)
+						if refs == nil then
+							receive(player, data, false)
+						else
+							onRefs(player, data, refs)
+						end
+					end)
 			)
 			table.insert(
 				connections,
@@ -166,9 +175,17 @@ function Transport.open(name: string, signature: string, timeout: number, receiv
 		local connOk, connErr = pcall(function()
 			table.insert(
 				connections,
-				ord.OnClientEvent:Connect(function(data)
-					receive(nil, data, false)
-				end)
+				ord.OnClientEvent:Connect(if onRefs == nil
+					then function(data)
+						receive(nil, data, false)
+					end
+					else function(data, refs)
+						if refs == nil then
+							receive(nil, data, false)
+						else
+							onRefs(nil, data, refs)
+						end
+					end)
 			)
 			table.insert(
 				connections,
@@ -272,6 +289,18 @@ function Transport.open(name: string, signature: string, timeout: number, receiv
 					else
 						parReliable:FireAllClients(data)
 					end
+				end
+			end
+			else nil,
+		-- Entries the receiver cannot see arrive as nil; the other positions are unchanged
+		sendRefs = if onRefs ~= nil
+			then function(player: Player?, data: buffer, refs: { any })
+				if not isServer then
+					reliable:FireServer(data, refs)
+				elseif player ~= nil then
+					reliable:FireClient(player, data, refs)
+				else
+					reliable:FireAllClients(data, refs)
 				end
 			end
 			else nil,

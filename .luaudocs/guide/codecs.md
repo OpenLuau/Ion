@@ -62,6 +62,7 @@ assert(err == nil and state ~= nil)
 | [Ion.enum](/api/Ion#enum) | Minimal bits | Strict string-literal union inferred by [InferEnum](/api/Ion#inferenum); hoisted into struct headers when `<= 16` bits. |
 | [Ion.str](/api/Ion#str) | Prefix + N B | Length prefix inferred from `maxBytes` (`<= 255` uses `u8`, `<= 65535` uses `u16`, else `varint`). |
 | [Ion.bytes](/api/Ion#bytes) | Prefix + N B | Raw `buffer` payload with inferred length prefix from `maxBytes`. |
+| [Ion.inst](/api/Ion#inst) | 1 B + reference | Opt-in `Instance` reference checked with `IsA(className)` on the server (3 B from the 255th reference in a frame). Reliable event channels only; see [Instance references](/guide/networking#instance-references). |
 | [Ion.vec2](/api/Ion#vec2), [Ion.vec3](/api/Ion#vec3) | 8 B, 12 B | Native `f32` vectors using `buffer.readvectorf32x3`/`writevectorf32x3` when available. |
 | [Ion.vec3f16](/api/Ion#vec3f16) | 6 B | Half-precision `Vector3` for velocities and local offsets. |
 | [Ion.vec3Q](/api/Ion#vec3q) | 4 B or 6 B | Quantized `Vector3`: 3x `i16` (6 B) by default, or packed 11/10/11-bit signed offsets (4 B) with `packed = true`. |

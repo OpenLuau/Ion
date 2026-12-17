@@ -156,6 +156,145 @@ local function run(): string
 		assert(base[1].active == true, "PoseDelta CoW must not mutate baseline")
 	end)
 
+	register("Ion.inst references, ordering, and hostile frames", function()
+		local player: any = {}
+		local frames: { any } = {}
+		local receive: any, receiveRefs: any
+		local function open(isServer: boolean)
+			return function(_n: any, _s: any, _t: any, recv: any, _f: any, _p: any, onRefs: any)
+				if isServer then
+					receive, receiveRefs = recv, onRefs
+				end
+				return {
+					server = isServer,
+					players = function()
+						return { player }
+					end,
+					isPlayer = function()
+						return true
+					end,
+					send = function(_to: any, data: buffer)
+						table.insert(frames, { data = data })
+					end,
+					sendRefs = function(_to: any, data: buffer, refs: any)
+						table.insert(frames, { data = data, refs = table.clone(refs) }) -- the sender reuses its list
+					end,
+					close = function() end,
+				}
+			end
+		end
+		local function schema(): any
+			return {
+				Grab = Ion.toServer(Ion.u16, Ion.inst("BasePart")),
+				Bag = Ion.toServer(Ion.struct({ owner = Ion.inst(), extra = Ion.opt(Ion.inst()), parts = Ion.array(Ion.inst("BasePart")) })),
+				Plain = Ion.toServer(Ion.u8),
+			}
+		end
+		local server: any = Ion.net("Refs", schema(), nil, open(true))
+		local client: any = Ion.net("Refs", schema(), { validate = true }, open(false))
+		local log: { any } = {}
+		server.Grab.on(function(_p, id, part)
+			table.insert(log, { "Grab", id, part })
+		end)
+		server.Bag.on(function(_p, bag)
+			table.insert(log, { "Bag", bag })
+		end)
+		server.Plain.on(function(_p, n)
+			table.insert(log, { "Plain", n })
+		end)
+		local function pump()
+			client.flush()
+			for _, frame in frames do
+				if frame.refs then
+					receiveRefs(player, frame.data, frame.refs)
+				else
+					receive(player, frame.data, false)
+				end
+			end
+			table.clear(frames)
+		end
+
+		local part, other, folder = Instance.new("Part"), Instance.new("Part"), Instance.new("Folder")
+		client.Plain.send(1)
+		client.Grab.send(7, part)
+		client.Plain.send(2)
+		client.Bag.send({ owner = folder, extra = nil, parts = { part, part } })
+		client.Grab.send(8, nil)
+		client.flush()
+		assert(#frames == 1 and #frames[1].refs == 3, "messages should share one frame and reuse a repeated reference")
+		pump()
+		assert(#log == 5, `expected 5 messages, got {#log}`)
+		assert(log[1][2] == 1 and log[2][2] == 7 and log[2][3] == part and log[3][2] == 2, "reference order or value")
+		local bag = log[4][2]
+		assert(bag.owner == folder and bag.extra == nil and #bag.parts == 2 and bag.parts[2] == part, "nested references")
+		assert(log[5][2] == 8 and log[5][3] == nil, "nil reference")
+
+		-- Hostile frames: none may reach a listener
+		client.Grab.send(9, part)
+		client.flush()
+		local good = frames[1].data
+		table.clear(frames)
+		table.clear(log)
+		local long = buffer.create(buffer.len(good) + 1)
+		buffer.copy(long, 0, good)
+		local short = buffer.create(buffer.len(good) - 1)
+		buffer.copy(short, 0, good, 0, buffer.len(short))
+		receiveRefs(player, good, { folder }) -- wrong class
+		receiveRefs(player, good, { "Part" }) -- not an Instance
+		receiveRefs(player, good, part) -- reference list is not a table
+		receiveRefs(player, long, { part }) -- trailing byte
+		receiveRefs(player, short, { part }) -- truncated
+		receiveRefs(player, buffer.create(0), { part })
+		receiveRefs(player, "nope", { part })
+		receive(player, good, false) -- reference message without its references
+		assert(#log == 0, `{#log} hostile frames reached a listener`)
+		receiveRefs(player, good, {}) -- sent, but not visible to this peer
+		receiveRefs(player, good, { part })
+		assert(#log == 2 and log[1][3] == nil and log[2][3] == part, "valid frames after hostile frames")
+
+		local many = table.create(4098)
+		for i = 1, 4098 do
+			many[i] = if i % 2 == 0 then part else other
+		end
+		expectErr(function()
+			client.Grab.send(1, folder)
+		end, "wrong class on send")
+		expectErr(function()
+			client.Bag.send({ owner = nil, extra = nil, parts = many })
+		end, "more than 4096 references")
+		expectErr(function()
+			Ion.encode(Ion.inst(), part)
+		end, "standalone encode")
+		expectErr(function()
+			Ion.net("BadU", { A = Ion.toServer(Ion.inst(), { unreliable = true }) } :: any, nil, open(true))
+		end, "unreliable references")
+		expectErr(function()
+			Ion.net("BadR", { A = Ion.rpc(Ion.inst(), Ion.u8) } :: any, nil, open(true))
+		end, "RPC references")
+		client.Plain.send(3)
+		table.clear(log)
+		pump()
+		assert(#log == 1 and log[1][2] == 3, "ordinary channel after send errors")
+
+		-- Past 255 references the index widens, and past 1024 the batch splits
+		table.clear(log)
+		for i = 1, 3000 do
+			client.Grab.send(i, if i % 2 == 0 then part else other)
+		end
+		client.flush()
+		assert(#frames == 3, `expected 3 frames, got {#frames}`)
+		pump()
+		assert(#log == 3000, "large reference batch count")
+		for i, entry in log do
+			assert(entry[2] == i and entry[3] == (if i % 2 == 0 then part else other), "large reference batch order")
+		end
+		server.destroy()
+		client.destroy()
+		part:Destroy()
+		other:Destroy()
+		folder:Destroy()
+	end)
+
 	register("Real RemoteEvent & UnreliableRemoteEvent transport lifecycle", function()
 		local netName = "StudioUnitTest_" .. tostring(math.random(100000, 999999))
 		local schema = {

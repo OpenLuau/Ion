@@ -15,6 +15,7 @@
 local Codecs = require("./Codecs")
 local Cursor = require("./Cursor")
 local Dispatch = require("./Dispatch")
+local Instances = require("./Instances")
 local Plan = require("./Plan")
 local Safety = require("./Safety")
 local Transport = require("./Transport")
@@ -27,6 +28,7 @@ local UNRELIABLE_LIMIT = 900
 local RELIABLE_LIMIT = 65536
 local BATCH_FLUSH_TARGET = 64512
 local BATCH_OPCODE = 254
+local REFS_FLUSH_TARGET = 1024
 local MAX_INFLIGHT_RPC_PER_PLAYER = 64
 local HANDSHAKE_PREFIX = "ion/0.2|"
 local RPC_ERR_STR = Codecs.str(1024)
@@ -105,6 +107,7 @@ type ChannelEntry = {
 	batchList: { (...any) -> () }?,
 	viewList: { (number, any) -> () }?,
 	parallel: boolean,
+	refs: boolean, -- carries Instances (Ion.inst); sends through enqueueRefs
 	-- RPC fields
 	reqCodec: AnyCodec?,
 	resCodec: AnyCodec?,
@@ -231,6 +234,7 @@ export type PlannedChannel = {
 	unreliable: boolean,
 	immediate: boolean?,
 	parallel: boolean,
+	refs: boolean,
 	codecs: { AnyCodec },
 	reqCodec: AnyCodec?,
 	resCodec: AnyCodec?,
@@ -547,6 +551,13 @@ local function flushCursor(state: NetState, peer: any?, w: Writer, unreliable: b
 	w.committed = 0
 	w.pos = n
 	local out = Cursor.finish(w, keepCap or n > Cursor.MAX_POOLED_CAP)
+	local refs = w.refs
+	if refs ~= nil and w.refCount ~= 0 then
+		w.refCount = 0;
+		(state.bridge.sendRefs :: (any?, buffer, { any }) -> ())(peer, out, refs)
+		table.clear(refs)
+		return
+	end
 	state.bridge.send(peer, out, unreliable)
 end
 
@@ -731,6 +742,68 @@ local function enqueue(state: NetState, entry: ChannelEntry, targetPeer: any?, w
 			if state.bridge.wake then
 				state.bridge.wake()
 			end
+		end
+	end
+end
+
+-- enqueue() for channels carrying Instances: same batch, plus the batch's reference list.
+local function enqueueRefs(state: NetState, entry: ChannelEntry, targetPeer: any?, w: Writer, a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
+	if state.isServer then
+		if targetPeer == nil then
+			flushPrivate(state, false)
+		else
+			flushBroadcast(state, false)
+		end
+	end
+
+	local refs = w.refs
+	if refs == nil then
+		refs = {}
+		w.refs = refs
+		w.refCount = 0
+	end
+	local list = refs :: { any }
+	local prevRefs = w.refCount :: number
+	local prev = w.committed
+	w.pos = prev
+	Instances.beginWrite(list, prevRefs)
+	local ok, result = pcall(writeArgsInto, entry, w, a1, a2, a3, a4, a5, a6, a7, a8)
+	local refCount = Instances.endWrite()
+	local msgBytes = if ok then result else 0
+	local split = prev > 0 and (prev + msgBytes > BATCH_FLUSH_TARGET or (refCount > REFS_FLUSH_TARGET and refCount > prevRefs))
+	if not ok or split or msgBytes > RELIABLE_LIMIT then
+		w.pos = prev
+		for i = refCount, prevRefs + 1, -1 do
+			list[i] = nil
+		end
+		if prev > 0 and (split or not ok) then
+			-- Send what is already queued, then encode again with an empty reference list
+			flushCursor(state, targetPeer, w, false, true)
+			enqueueRefs(state, entry, targetPeer, w, a1, a2, a3, a4, a5, a6, a7, a8)
+			return
+		end
+		error(if ok then `Ion: "{entry.name}" message ({msgBytes}B) exceeds {RELIABLE_LIMIT}B limit` else result, 4)
+	end
+	w.committed = prev + msgBytes
+	w.refCount = refCount
+
+	if state.statsOn then
+		local recipients = if targetPeer == nil and state.isServer then #state.bridge.players() else 1
+		entry.sent += recipients
+		entry.sentBytes += (msgBytes - entry.headerBytes) * recipients
+	end
+
+	if entry.immediate or w.committed >= BATCH_FLUSH_TARGET then
+		flushCursor(state, targetPeer, w, false, true)
+		return
+	end
+	if state.isServer and targetPeer ~= nil then
+		state.hasPrivateR = true
+	end
+	if not state.dirty then
+		state.dirty = true
+		if state.bridge.wake then
+			state.bridge.wake()
 		end
 	end
 end
@@ -2512,6 +2585,16 @@ function Network.planSchema(schema: { [string]: any }): SchemaPlan
 			end
 			local lossy = spec.unreliable == true
 			local isPar = spec.parallel == true
+			local hasRefs = false
+			for _, c in codecs do
+				if Instances.contains(c) then
+					hasRefs = true
+					break
+				end
+			end
+			if hasRefs and (lossy or isPar) then
+				error(`Ion.net: "{chName}" uses Ion.inst, which does not support unreliable or parallel channels`, 3)
+			end
 			channels[i] = {
 				id = id,
 				headerBytes = headerBytes,
@@ -2521,6 +2604,7 @@ function Network.planSchema(schema: { [string]: any }): SchemaPlan
 				unreliable = lossy,
 				immediate = spec.immediate :: boolean?,
 				parallel = isPar,
+				refs = hasRefs,
 				codecs = codecs,
 				reqCodec = nil,
 				resCodec = nil,
@@ -2528,6 +2612,9 @@ function Network.planSchema(schema: { [string]: any }): SchemaPlan
 			sigParts[i] = `{id}:{Plan.encodeToken(chName)}:{spec.direction}:{if lossy then "U" else "R"}{if isPar then ":P" else ""}:({table.concat(argSigs, ",")})`
 		else
 			local reqC: AnyCodec, resC: AnyCodec = spec.req, spec.res
+			if Instances.contains(reqC) or Instances.contains(resC) then
+				error(`Ion.net: "{chName}" uses Ion.inst, which does not support RPCs`, 3)
+			end
 			channels[i] = {
 				id = id,
 				headerBytes = headerBytes,
@@ -2537,6 +2624,7 @@ function Network.planSchema(schema: { [string]: any }): SchemaPlan
 				unreliable = false,
 				immediate = true,
 				parallel = false,
+				refs = false,
 				codecs = { reqC },
 				reqCodec = reqC,
 				resCodec = resC,
@@ -2552,7 +2640,7 @@ function Network.planSchema(schema: { [string]: any }): SchemaPlan
 	}
 end
 
-function Network.create(name: string, schema: { [string]: any }, options: NetOptions?, customTransport: ((string, string, number, (any?, unknown, boolean) -> (), (() -> ())?, Transport.ParallelTransportOpts?) -> Bridge)?): any
+function Network.create(name: string, schema: { [string]: any }, options: NetOptions?, customTransport: ((string, string, number, (any?, unknown, boolean) -> (), (() -> ())?, Transport.ParallelTransportOpts?, ((any?, unknown, unknown) -> ())?) -> Bridge)?): any
 	if type(name) ~= "string" or #name == 0 or #name > 64 or not string.match(name, "^[%w_]+$") then
 		error(`Ion.net: invalid network name "{tostring(name)}"`, 3)
 	end
@@ -2657,6 +2745,7 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 				unreliable = ch.unreliable,
 				immediate = imm,
 				parallel = ch.parallel,
+				refs = ch.refs,
 				arity = arity,
 				codecs = codecs,
 				writeFns = wfs,
@@ -2717,6 +2806,7 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 				batchList = nil,
 				viewList = nil,
 				parallel = false,
+				refs = false,
 				reqCodec = reqC,
 				resCodec = resC,
 				reqWrite = reqW,
@@ -2781,6 +2871,26 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 		}
 	end
 
+	-- Stays nil unless a channel uses Ion.inst, so other networks keep their original receive path
+	local onRefs: ((any?, unknown, unknown) -> ())? = nil
+	for _, ch in planned.channels do
+		if ch.refs then
+			onRefs = function(player: any?, data: unknown, refs: unknown)
+				if type(data) ~= "buffer" or type(refs) ~= "table" then
+					return
+				end
+				Instances.attach(data, refs :: { any })
+				if state.isServer then
+					handleIncomingServer(state, player, data, false)
+				else
+					handleIncomingClient(state, data, false)
+				end
+				Instances.detach(data)
+			end
+			break
+		end
+	end
+
 	local bridge = openFn(name, planned.signature, timeout, function(player, data, lossy)
 		if state.isServer then
 			handleIncomingServer(state, player, data, lossy)
@@ -2789,7 +2899,11 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 		end
 	end, function()
 		flushAll(state)
-	end, parallelOpts)
+	end, parallelOpts, onRefs)
+	if onRefs ~= nil and bridge.sendRefs == nil then
+		bridge.close()
+		error(`Ion.net: transport for "{name}" does not support Ion.inst`, 3)
+	end
 
 	local inboundR: { [number]: ChannelEntry }? = nil
 	local inboundU: { [number]: ChannelEntry }? = nil
@@ -3228,10 +3342,85 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 		end
 	end
 
+	local function buildRefChannel(entry: ChannelEntry): any
+		local chName = entry.name
+
+		local function checkSide(fromServer: boolean)
+			if state.closed then
+				error(`Ion: network "{state.name}" is destroyed`, 3)
+			end
+			if state.isServer ~= fromServer then
+				error(`Ion: "{chName}" can only be sent from {if fromServer then "server" else "client"}`, 3)
+			end
+		end
+
+		local function unsupported(method: string)
+			return function()
+				error(`Ion: "{chName}" uses Ion.inst, which does not support {method}`, 2)
+			end
+		end
+
+		if entry.direction == "toServer" then
+			return table.freeze({
+				send = function(a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
+					checkSide(false)
+					enqueueRefs(state, entry, nil, getClientCursor(state, false), a1, a2, a3, a4, a5, a6, a7, a8)
+				end,
+				sendMany = unsupported("sendMany"),
+				on = makeListenerReg(entry, true),
+				onAsync = makeListenerReg(entry, false),
+				onBatch = unsupported("onBatch"),
+			})
+		end
+
+		local function sendTo(player: any, a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
+			checkSide(true)
+			if activePeers ~= nil then
+				if not activePeers[player] then
+					return
+				end
+			elseif not isPlayerFn(player) then
+				return
+			end
+			enqueueRefs(state, entry, player, getPeerCursor(state, player, false), a1, a2, a3, a4, a5, a6, a7, a8)
+		end
+
+		return table.freeze({
+			send = sendTo,
+			broadcast = function(a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
+				checkSide(true)
+				enqueueRefs(state, entry, nil, getBcastCursor(state, false), a1, a2, a3, a4, a5, a6, a7, a8)
+			end,
+			sendList = function(players: { Player }, ...: any)
+				checkSide(true)
+				for _, player in players do
+					sendTo(player, ...)
+				end
+			end,
+			sendExcept = function(excluded: Player, ...: any)
+				checkSide(true)
+				for _, player in bridge.players() do
+					if player ~= excluded then
+						sendTo(player, ...)
+					end
+				end
+			end,
+			sendMany = unsupported("sendMany"),
+			broadcastMany = unsupported("broadcastMany"),
+			on = makeListenerReg(entry, true),
+			onAsync = makeListenerReg(entry, false),
+			onBatch = unsupported("onBatch"),
+			onView = unsupported("onView"),
+		})
+	end
+
 	local function buildChannel(chName: string): any
 		local entry = entriesByName[chName]
 		if entry == nil then
 			return nil
+		end
+		if entry.refs then
+			return buildRefChannel(entry)
 		end
 		if entry.kind == "event" then
 			local id = entry.id
