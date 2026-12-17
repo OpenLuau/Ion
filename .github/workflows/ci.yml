@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   pull_request:
     branches:
       - main
@@ -13,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.ref }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -63,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           rojo build default.project.json -o "$RUNNER_TEMP/Ion.rbxm"
-          rojo build serializer.project.json -o "$RUNNER_TEMP/IonSerializer.rbxm"
+          rojo build serializer.project.json -o "$RUNNER_TEMP/IonCodecs.rbxm"
           rojo build tests.project.json -o "$RUNNER_TEMP/IonTests.rbxl"
           rojo build parallel.project.json -o "$RUNNER_TEMP/IonParallel.rbxl"
           rojo sourcemap parallel.project.json -o "$RUNNER_TEMP/parallel_sourcemap.json"
@@ -86,3 +88,35 @@ jobs:
         env:
           BENCH_CAP: "30"
         run: python3 bench/benchmark.py --verify
+
+      - name: Upload release models
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ion-models
+          path: |
+            ${{ runner.temp }}/Ion.rbxm
+            ${{ runner.temp }}/IonCodecs.rbxm
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish models and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name ion-models
+          sha256sum Ion.rbxm IonCodecs.rbxm > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Ion $GITHUB_REF_NAME" \
+            --notes 'Download **Ion.rbxm** for networking or **IonCodecs.rbxm** for standalone serialization. Import the model into ReplicatedStorage.' \
+            --generate-notes Ion.rbxm IonCodecs.rbxm SHA256SUMS.txt

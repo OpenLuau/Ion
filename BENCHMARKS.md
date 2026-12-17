@@ -228,7 +228,7 @@ When clients read snapshot fields directly via zero-row-allocation `onView` (`sn
 
 ### Broadcast Fanout, Bulk Batch (`sendMany`), RPC, and Hostile Decode Defense (`--codegen -O2`)
 
-| Adapter | `fanout_32` | `fanout_100` | `bulk_batch_1000` | `rpc_lookup` | `hostile_decode` (600 bad frames) |
+| Adapter | `fanout_32` | `fanout_100` | `bulk_batch_1000` | `rpc_lookup` | `hostile_decode` (time per 6 frames) |
 | --- | ---: | ---: | ---: | ---: | --- |
 | **Ion v0.2 (AOT)** | 4.0 µs | 10.2 µs | **10.4 µs** (1,004 B `sendMany`) | 2.2 µs | **1.3 µs** (`leaked=0/600`) |
 | **Ion v0.2** | **3.3 µs** | **9.2 µs** | **10.4 µs** (1,004 B `sendMany`) | 2.6 µs | 2.0 µs (`leaked=0/600`) |
@@ -239,7 +239,7 @@ When clients read snapshot fields directly via zero-row-allocation `onView` (`sn
 | Packet 1.0.0 | 6.0 µs | 14.9 µs | 642.8 µs (2,000 B) | 20.2 µs | 1.4 µs (`leaked=0/600`) |
 | raw buffer (floor) | 1.6 µs | 4.7 µs | 9.9 µs (1,004 B `sendMany`) | 0.1 µs | 0.5 µs (`leaked=0/600`) |
 
-Hostile frames are built dynamically from each adapter's real emitted wire packets (valid prefix + trailing garbage, truncated payloads, injected `NaN` floats, corrupt lengths, and unknown IDs) and evaluated over a dedicated 600-frame counting window (`100` passes × `6` frames) separated from warmup. Blink, Zap, and ByteNet dispatch the valid prefix event before encountering the trailing corruption, leaking 200 callbacks across the 600 hostile frames, whereas Ion's zero-`pcall` atomic server `decodeSafe` rejects the entire frame in 1.3–2.0 µs with `leaked=0/600`.
+Hostile frames are built dynamically from each adapter's real emitted wire packets (valid prefix + trailing garbage, truncated payloads, injected `NaN` floats, corrupt lengths, and unknown IDs) and timed in batches of six. Ion rejects each batch in 1.3 µs (AOT) or 2.0 µs (runtime). A separate test counts callbacks across 600 malformed frames (100 batches of six). Neither Ion path invoked a callback. Blink, Zap, and ByteNet each invoked 200 callbacks by dispatching valid prefixes before detecting the trailing corruption.
 
 ## GC, Memory Churn, and Leak Check
 

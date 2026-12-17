@@ -33,8 +33,8 @@ OUT_UPSTREAM = BENCH / "upstream.svg"
 
 # (scope, name, version) for `scope/name version` hero gutter labels
 ADAPTER_META: dict[str, tuple[str, str, str]] = {
-    "ion_compiled": ("openluau", "ion", "2.0 aot"),
-    "ion": ("openluau", "ion", "2.0"),
+    "ion_compiled": ("openluau", "ion", "0.2 aot"),
+    "ion": ("openluau", "ion", "0.2"),
     "ion_v1": ("openluau", "ion", "0.1.0"),
     "blink": ("1axen", "blink", "0.18.9"),
     "zap": ("red-blox", "zap", "0.6.29"),
