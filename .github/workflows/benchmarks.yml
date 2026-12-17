@@ -1,0 +1,133 @@
+name: Benchmarks
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - src/**
+      - tools/**
+      - bench/**
+      - rokit.toml
+      - .github/workflows/benchmarks.yml
+  workflow_dispatch:
+    inputs:
+      passes:
+        description: Number of isolated passes per workload
+        type: string
+        default: "3"
+      flag:
+        description: Luau CLI flags (e.g. '--codegen -O2' or '-O2')
+        type: string
+        default: "--codegen -O2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  benchmark:
+    name: Run Benchmarks & Publish Charts
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Rokit toolchain
+        uses: CompeyDev/setup-rokit@1d9390883f7ebce19d48f5b8d006e11d387c92ab # v0.2.1
+        with:
+          version: v1.2.0
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install zstandard for Track B wire estimates
+        run: python3 -m pip install --disable-pip-version-check --quiet zstandard
+
+      - name: Verify benchmark contract gate
+        env:
+          BENCH_CAP: "30"
+        run: python3 bench/benchmark.py --verify
+
+      - name: Run benchmark suite and render charts
+        env:
+          PASSES: ${{ github.event.inputs.passes || '3' }}
+          FLAG: ${{ github.event.inputs.flag || '--codegen -O2' }}
+        run: python3 bench/benchmark.py --passes "$PASSES" --flag "$FLAG"
+
+      - name: Upload benchmark artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-results
+          path: |
+            bench/chart.svg
+            bench/chart-small.svg
+            bench/pareto.svg
+            bench/upstream.svg
+            bench/results.json
+            bench/memory.json
+            bench/pareto.json
+            bench/upstream.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Publish charts and data to assets branch
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          files=(
+            chart.svg
+            chart-small.svg
+            pareto.svg
+            upstream.svg
+            results.json
+            memory.json
+            pareto.json
+            upstream.json
+          )
+
+          if git fetch --depth=1 origin assets 2>/dev/null; then
+            changed=0
+            for f in "${files[@]}"; do
+              if ! git cat-file -p "FETCH_HEAD:$f" 2>/dev/null | cmp -s - "bench/$f"; then
+                changed=1
+                break
+              fi
+            done
+            if [ "$changed" -eq 0 ]; then
+              echo "All assets unchanged on assets branch; nothing to publish."
+              exit 0
+            fi
+          fi
+
+          tree_entries=""
+          for f in "${files[@]}"; do
+            blob=$(git hash-object -w "bench/$f")
+            tree_entries+="$(printf '100644 blob %s\t%s\n' "$blob" "$f")"
+            tree_entries+=$'\n'
+          done
+          tree=$(printf '%s' "$tree_entries" | git mktree)
+
+          commit=$(git commit-tree "$tree" -m "Update benchmark charts and JSON data")
+          git push --force origin "$commit:refs/heads/assets"
+
+          echo "Published charts and JSON data to assets ($commit)."
