@@ -79,6 +79,35 @@ end
 run("luau", { "-O2", "tests/runtime_check.luau" })
 run("luau", { "--codegen", "-O2", "tests/runtime_check.luau" })
 
+-- Generate AOT modules silently and verify 100% bit-for-bit wire parity against runtime
+local aotSrc = runQuiet("luau", { "--codegen", "-O2", "tests/aot_parity.luau", "-a", "--emit-net" })
+local deltaSrc = runQuiet("luau", { "--codegen", "-O2", "tests/aot_parity.luau", "-a", "--emit-delta" })
+local bigSrc = runQuiet("luau", { "--codegen", "-O2", "tests/aot_parity.luau", "-a", "--emit-big" })
+local tmpPath = "bench/.cache/gen/aot_parity_tmp.luau"
+local deltaTmpPath = "bench/.cache/gen/aot_parity_delta_tmp.luau"
+local bigTmpPath = "bench/.cache/gen/aot_parity_big_tmp.luau"
+fs.writeDir("bench/.cache/gen")
+fs.writeFile(tmpPath, aotSrc)
+fs.writeFile(deltaTmpPath, deltaSrc)
+fs.writeFile(bigTmpPath, bigSrc)
+local ok, err = pcall(function()
+	run("luau", {
+		"--codegen",
+		"-O2",
+		"tests/aot_parity.luau",
+		"-a",
+		"../bench/.cache/gen/aot_parity_tmp",
+		"../bench/.cache/gen/aot_parity_delta_tmp",
+		"../bench/.cache/gen/aot_parity_big_tmp",
+	})
+end)
+for _, p in { tmpPath, deltaTmpPath, bigTmpPath } do
+	if fs.isFile(p) then
+		fs.removeFile(p)
+	end
+end
+assert(ok, tostring(err))
+
 -- Verify standalone serializer bundle loads cleanly and matches src/init.luau's codec subset
 do
 	local stageDir = "bench/.cache/gen/serializer_check"
@@ -151,6 +180,9 @@ print("Verified standalone serializer runtime exports (serializer/init.luau)")
 	end
 	assert(serOk, tostring(serErr))
 end
+
+-- Verify checked-in fixture matches Ion v0.2 AOT CLI output
+run("lune", { "run", "tools/ion", "check", "tests/fixtures/Schema.luau", "-o", "tests/fixtures/Compiled.luau" })
 
 -- Static Luau New Solver type contract checks (mandatory under --require-types or CI=true/1)
 if hasTool("rojo", { "--version" }) and hasTool("luau-lsp", { "--version" }) then
