@@ -8,6 +8,7 @@
 local Codecs = require("@self/Codecs")
 local Delta = require("@self/Delta")
 local Network = require("@self/Network")
+local Parallel = require("@self/Parallel")
 local Safety = require("@self/Safety")
 local SoA = require("@self/SoA")
 
@@ -20,6 +21,13 @@ export type SoAOptions = SoA.SoAOptions
 export type SoARowOptions = SoA.SoARowOptions
 export type DeltaOptions = Delta.DeltaOptions
 export type DeltaCodec<T> = Delta.DeltaCodec<T>
+export type ActorLike = Parallel.ActorLike
+export type ActorPoolSpec = Parallel.ActorPoolSpec
+export type ActorPool = Parallel.ActorPool
+export type OutboxHandle = Parallel.OutboxHandle
+export type WorkerContext = Parallel.WorkerContext
+export type AttachWorkerOptions = Parallel.AttachWorkerOptions
+export type FrameChannelCodec = Parallel.FrameChannelCodec
 
 export type Connection = {
 	Disconnect: () -> (),
@@ -506,11 +514,15 @@ local Ion = {
 	soaColumns = SoA.soaColumns :: <C>(structCodec: C, opts: SoARowOptions?) -> Codec<InferSoAColumns<C>>,
 	delta = Delta.delta :: <C>(codec: C, opts: DeltaOptions?) -> DeltaCodec<Infer<C>>,
 
-	-- Networking
+	-- Networking & optional Parallel Luau (Actors / SharedTable)
 	toServer = toServer,
 	toClient = toClient,
 	rpc = rpc,
 	net = net,
+	frameCodec = Parallel.frameCodec,
+	createOutbox = Parallel.createOutbox,
+	createPool = Parallel.createPool,
+	attachWorker = Parallel.attachWorker,
 }
 
 return table.freeze(Ion)

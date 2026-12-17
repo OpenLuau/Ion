@@ -131,6 +131,10 @@ local NETWORK_ONLY: { [string]: boolean } = {
 	toClient = true,
 	rpc = true,
 	net = true,
+	frameCodec = true,
+	createOutbox = true,
+	createPool = true,
+	attachWorker = true,
 }
 
 for k, v in IonCodecs :: { [string]: any } do

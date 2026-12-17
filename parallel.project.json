@@ -1,0 +1,36 @@
+{
+  "name": "IonParallelLab",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Ion": {
+        "$path": "src"
+      },
+      "SharedWorkload": {
+        "$path": "bench/parallel/SharedWorkload.luau"
+      }
+    },
+    "ServerStorage": {
+      "WorkerTemplates": {
+        "$className": "Folder",
+        "FanoutActor": {
+          "$className": "Actor",
+          "FanoutWorker": {
+            "$path": "bench/parallel/FanoutWorker.server.luau"
+          }
+        },
+        "InboundActor": {
+          "$className": "Actor",
+          "InboundWorker": {
+            "$path": "bench/parallel/InboundWorker.server.luau"
+          }
+        }
+      }
+    },
+    "ServerScriptService": {
+      "ParallelBench": {
+        "$path": "bench/parallel/ParallelBench.server.luau"
+      }
+    }
+  }
+}

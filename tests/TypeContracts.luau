@@ -48,13 +48,16 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 	local schema = {
 		Changed = Ion.toClient(Sample),
 		Frames = Ion.toClient(SampleSoA),
-		Move = Ion.toServer(Ion.u16, Ion.vec3, { unreliable = true }),
+		Move = Ion.toServer(Ion.u16, Ion.vec3, { unreliable = true, parallel = true }),
 		Ready = Ion.toServer(Ion.bool),
 		Batch6 = Ion.toServer(Ion.u8, Ion.u16, Ion.u32, Ion.bool, Ion.f32, Ion.str(16), { unreliable = true }),
 		Snapshot8 = Ion.toClient(Ion.u8, Ion.u16, Ion.u32, Ion.i8, Ion.i16, Ion.i32, Ion.bool, Ion.str(16), { immediate = true }),
 		Lookup = Ion.rpc(Ion.u16, Sample),
 	}
-	local net = Ion.net("Types", schema)
+	local frames = Ion.frameCodec(schema)
+	local outbox = Ion.createOutbox("TypeCheckOutbox", 2)
+	local pool = Ion.createPool({}, "TypeCheckPool")
+	local net = Ion.net("Types", schema, { parallel = pool })
 
 	local stats = net.stats()
 	local sentCount: number = stats.Changed.sent
@@ -68,6 +71,10 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 		net.Changed.broadcastMany(rows)
 		net.Changed.sendList({ player }, rows[1])
 		net.Changed.sendExcept(player, rows[1])
+		net.sendRaw(player, frames.Changed.encode(rows[1]), false, false)
+		net.broadcastRaw(frames.Changed.encodeMany(rows), false, false)
+		outbox.push(1, player.UserId, frames.Changed.encode(rows[1]), false)
+		outbox.drain(function(_peer, _buf, _lossy) end)
 		net.Snapshot8.send(player, 1, 2, 3, -1, -2, -3, true, "ok")
 		net.Snapshot8.broadcast(1, 2, 3, -1, -2, -3, false, "all")
 		net.Ready.onAsync(function(sender: Player, ready: boolean)
@@ -109,6 +116,17 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 		response = net.Lookup.call(1, 5)
 	end
 
+	local workerConn = Ion.attachWorker(schema, {
+		name = "TypeCheckPool",
+		isServer = isServer,
+		outbox = outbox,
+		on = {
+			Move = function(_p: any, _id: number, _pos: Vector3) end,
+		},
+	})
+	workerConn.Disconnect()
+	outbox.destroy()
+	pool.destroy()
 	net.flush()
 	net.destroy()
 	return response, change, soaRows, soaCols, patched, err

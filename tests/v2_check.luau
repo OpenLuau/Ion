@@ -1342,6 +1342,245 @@ do
 	srv.destroy()
 end
 
+-- 12. Optional 3-Layer Parallel Luau (portable mock-Actor verification)
+do
+	local function makeMockActor()
+		local topics: { [string]: { (...any) -> () } } = {}
+		local attrs: { [string]: any } = {}
+		local act: any = {}
+		function act:BindToMessageParallel(topic: string, fn: (...any) -> ())
+			local list = topics[topic]
+			if list == nil then
+				list = {}
+				topics[topic] = list
+			end
+			table.insert(list, fn)
+			return {
+				Disconnect = function()
+					local idx = table.find(list, fn)
+					if idx ~= nil then
+						table.remove(list, idx)
+					end
+				end,
+			}
+		end
+		function act:SendMessage(topic: string, ...: any)
+			local list = topics[topic]
+			if list ~= nil then
+				for i = 1, #list do
+					list[i](...)
+				end
+			end
+		end
+		function act:SetAttribute(k: string, v: any)
+			attrs[k] = v
+		end
+		function act:GetAttribute(k: string)
+			return attrs[k]
+		end
+		return act
+	end
+
+	local parSchema = {
+		Move = Ion.toServer(Ion.u16, Ion.f32, { unreliable = true, parallel = true }),
+		Input = Ion.toServer(Ion.u8, { parallel = true }),
+		State = Ion.toClient(Ion.u16, { parallel = true }),
+		Chat = Ion.toServer(Ion.str(64)),
+	}
+
+	-- Layer 1: frameCodec encode/encodeMany/decode/decodeSafe + sharded outbox
+	local fc = Ion.frameCodec(parSchema)
+	local moveFrame = fc.Move.encode(42, 3.5)
+	local mId, mVal = fc.Move.decode(moveFrame)
+	check(mId == 42 and mVal == 3.5, "frameCodec multi-arg encode/decode mismatch")
+	local batchFrame = fc.State.encodeMany({ 10, 20, 30 })
+	check(buffer.readu8(batchFrame, 0) == 254, "frameCodec.encodeMany must emit 254 batch opcode")
+	local decBatch, decErr = fc.State.decodeSafe(batchFrame)
+	check(decErr == nil and type(decBatch) == "table" and #decBatch == 3 and decBatch[3] == 30, "frameCodec.decodeSafe batch mismatch")
+
+	local outbox = Ion.createOutbox("UnitTestOutbox", 2)
+	outbox.push(1, "p1", fc.State.encode(77), false)
+	outbox.push(2, "p2", fc.State.encode(88), true)
+	local drained = 0
+	outbox.drain(function(_peer, buf, _lossy)
+		drained += 1
+		check(buffer.len(buf) > 0, "outbox drained non-empty frame")
+	end)
+	check(drained == 2, `outbox drain expected 2, got {drained}`)
+	outbox.destroy()
+
+	-- Layer 2 + 3: Actor pool + attachWorker (Server & Client) + parallel Transport routing + sendRaw/broadcastRaw
+	local srvActors = { makeMockActor(), makeMockActor() }
+	local cliActor = makeMockActor()
+	local srvPool = Ion.createPool(srvActors, "SrvPar")
+	local cliPool = Ion.createPool({ cliActor }, "CliPar")
+
+	local p1 = { Name = "P1", UserId = 10 } :: any
+	local p2 = { Name = "P2", UserId = 11 } :: any
+	check(srvPool.shardFor(p1) ~= srvPool.shardFor(p2), "deterministic UserId sharding must spread adjacent IDs across 2 shards")
+
+	local srvWorkerMoves = 0
+	local srvWorkerInputs: { number } = {}
+	local srvWorkerRemoved: { any } = {}
+	local workerOutbox = Ion.createOutbox("FanoutTest", 2)
+	local srvWorkerConns = {}
+	for i = 1, 2 do
+		srvWorkerConns[i] = Ion.attachWorker(parSchema, {
+			name = "SrvPar",
+			actor = srvActors[i],
+			workerIndex = i,
+			isServer = true,
+			outbox = workerOutbox,
+			on = {
+				Move = function(_player, id, speed)
+					if id == 7 and speed == 2.5 then
+						srvWorkerMoves += 1
+					end
+				end,
+				Input = function(_player, b)
+					table.insert(srvWorkerInputs, b)
+				end,
+			},
+			fanout = function(ctx, worldBuf, players)
+				if players ~= nil then
+					local tick = buffer.readu16(worldBuf, 0)
+					for _, pl in players do
+						ctx.emit(pl, ctx.frames.State.encode(tick), false)
+					end
+				end
+			end,
+			onRemove = function(_ctx, key)
+				table.insert(srvWorkerRemoved, key)
+			end,
+		})
+	end
+
+	local cliWorkerStates: { number } = {}
+	local cliWorkerConn = Ion.attachWorker(parSchema, {
+		name = "CliPar",
+		actor = cliActor,
+		workerIndex = 1,
+		isServer = false,
+		on = {
+			State = function(v)
+				table.insert(cliWorkerStates, v)
+			end,
+		},
+	})
+
+	-- Custom mock transport supporting parallelOpts (6th arg to Transport.open)
+	local sRecv: any, cRecv: any, sParRecv: any, cParRecv: any
+	local pkts: { { to: any, data: buffer, lossy: boolean, fromServer: boolean, par: boolean } } = {}
+	local leaveCb: ((any) -> ())? = nil
+	local function mkParT(isServer: boolean)
+		return function(_name: string, _sig: string, _timeout: number, receive: any, _onFlush: any, parallelOpts: any)
+			if isServer then
+				sRecv = receive
+				if parallelOpts ~= nil then
+					sParRecv = parallelOpts.onParallelReceive
+				end
+			else
+				cRecv = receive
+				if parallelOpts ~= nil then
+					cParRecv = parallelOpts.onParallelReceive
+				end
+			end
+			return {
+				server = isServer,
+				activePeers = if isServer then { [p1] = true, [p2] = true } else nil,
+				players = function()
+					return { p1, p2 }
+				end,
+				isPlayer = function(p: any)
+					return p == p1 or p == p2
+				end,
+				onLeave = if isServer
+					then function(cb: (any) -> ())
+						leaveCb = cb
+					end
+					else nil,
+				send = function(player: any, data: buffer, lossy: boolean)
+					table.insert(pkts, { to = player, data = data, lossy = lossy, fromServer = isServer, par = false })
+				end,
+				sendParallel = function(player: any, data: buffer, lossy: boolean)
+					table.insert(pkts, { to = player, data = data, lossy = lossy, fromServer = isServer, par = true })
+				end,
+				close = function() end,
+			}
+		end
+	end
+	local function pumpPar()
+		local snap = table.clone(pkts)
+		table.clear(pkts)
+		for _, pkt in snap do
+			if pkt.fromServer then
+				if pkt.par then
+					cParRecv(nil, pkt.data, pkt.lossy)
+				else
+					cRecv(nil, pkt.data, pkt.lossy)
+				end
+			else
+				if pkt.par then
+					sParRecv(p1, pkt.data, pkt.lossy)
+				else
+					sRecv(p1, pkt.data, pkt.lossy)
+				end
+			end
+		end
+	end
+
+	local srv = Ion.net("ParNet", parSchema, { validate = true, parallel = srvPool }, mkParT(true))
+	local cli = Ion.net("ParNet", parSchema, { validate = true, parallel = cliPool }, mkParT(false))
+	check(sParRecv ~= nil and cParRecv ~= nil, "parallel channels must register parallel remote receivers")
+
+	-- Client sends parallel unreliable Move & parallel reliable Input -> routes via sendParallel -> worker Actor!
+	cli.Move.send(7, 2.5)
+	cli.Input.send(99)
+	cli.flush()
+	check(#pkts == 2 and pkts[1].par and pkts[2].par, "parallel channels must route over sendParallel")
+	pumpPar()
+	check(srvWorkerMoves == 1 and #srvWorkerInputs == 1 and srvWorkerInputs[1] == 99, "server parallel worker did not decode inbound frames")
+
+	-- Hostile truncated packet on server parallel worker must be atomic (0 leaks)!
+	local badPar = buffer.create(3)
+	buffer.writeu8(badPar, 0, fc.Input.id)
+	buffer.writeu8(badPar, 1, 55)
+	buffer.writeu8(badPar, 2, fc.Input.id) -- missing trailing u8 payload!
+	sParRecv(p1, badPar, false)
+	check(#srvWorkerInputs == 1, "server parallel worker must reject malformed frames atomically with 0 leaks")
+
+	-- Fanout worker -> outbox -> sendRaw (with parallel=true) -> client parallel worker!
+	local worldBuf = buffer.create(2)
+	buffer.writeu16(worldBuf, 0, 1234)
+	srvPool.dispatchFanout(worldBuf, { { p1 }, { p2 } })
+	workerOutbox.drain(function(peer, frameBuf, lossy)
+		srv.sendRaw(peer, frameBuf, lossy, true)
+	end)
+	pumpPar()
+	check(#cliWorkerStates == 2 and cliWorkerStates[1] == 1234, `client parallel worker fanout mismatch ({#cliWorkerStates})`)
+
+	-- broadcastRaw reaches client parallel worker
+	srv.broadcastRaw(fc.State.encode(5678), false, true)
+	pumpPar()
+	check(#cliWorkerStates == 3 and cliWorkerStates[3] == 5678, "broadcastRaw parallel delivery mismatch")
+
+	-- onLeave forwards to parallel pool removePlayer
+	if leaveCb ~= nil then
+		leaveCb(p1)
+	end
+	check(#srvWorkerRemoved == 1 and srvWorkerRemoved[1] == p1, "onLeave must forward removePlayer to worker pool")
+
+	for i = 1, 2 do
+		srvWorkerConns[i].Disconnect()
+	end
+	cliWorkerConn.Disconnect()
+	workerOutbox.destroy()
+	cli.destroy()
+	srv.destroy()
+	srvPool.destroy()
+	cliPool.destroy()
+end
+
 -- 15. Runtime regression suite (decodeEachSafe, SoA NaN/Inf & colMode, >32-bit opt_bool, Delta safety, Network/Parallel contracts, checked encode)
 do
 	local Safety = require("../src/Safety")
@@ -1413,6 +1652,7 @@ do
 		local recvBox = { fn = nil :: any }
 		local tFn, p1 = makeTestNet(true, recvBox)
 		local srv = Ion.net("SoANaNNet", sSchema, { validate = true }, tFn)
+		local fc = Ion.frameCodec(sSchema)
 		local leaked = 0
 		srv.Ping.on(function()
 			leaked += 1
@@ -1421,10 +1661,7 @@ do
 			leaked += 1
 		end)
 
-		-- Canonical alphabetical IDs: FSoA = 0, Ping = 1
-		local validPing = buffer.create(2)
-		buffer.writeu8(validPing, 0, 1)
-		buffer.writeu8(validPing, 1, 1)
+		local validPing = fc.Ping.encode(1)
 		-- Fixed column order: size desc then key -> d(f64=8B) @1, v(vec2=8B) @9
 		local baseSoA = buffer.create(1 + 8 + 8)
 		buffer.writeu8(baseSoA, 0, 1)
@@ -1439,7 +1676,7 @@ do
 			local pLen = buffer.len(validPing)
 			local pkt = buffer.create(pLen + 1 + buffer.len(payload))
 			buffer.copy(pkt, 0, validPing, 0, pLen)
-			buffer.writeu8(pkt, pLen, 0)
+			buffer.writeu8(pkt, pLen, fc.FSoA.id)
 			buffer.copy(pkt, pLen + 1, payload, 0, buffer.len(payload))
 			recvBox.fn(p1, pkt, false)
 			check(leaked == 0, `SoA server receive leaked {leaked} on {label}`)
@@ -1657,14 +1894,16 @@ do
 		check(true, "Ion.net with parallel = false succeeded")
 	end
 
-	-- 15.7 itemsLeft DoS enforcement on coalesced 0-arg events in Network
+	-- 15.7 itemsLeft DoS enforcement on coalesced 0-arg events in BOTH Network and Parallel.attachWorker
 	do
 		local zeroSchema = {
 			Ping0 = Ion.toServer(),
+			ParPing0 = Ion.toServer({ parallel = true }),
 		}
 		local recvBox = { fn = nil :: any }
 		local tFn, p1 = makeTestNet(true, recvBox)
 		local srv = Ion.net("ZeroFloodNet", zeroSchema, { validate = true }, tFn)
+		local fc = Ion.frameCodec(zeroSchema)
 		local netHits = 0
 		srv.Ping0.on(function()
 			netHits += 1
@@ -1675,17 +1914,60 @@ do
 		do
 			local b = Cursor.ensure(wBatch, 10)
 			buffer.writeu8(b, 0, 254)
-			buffer.writeu8(b, 1, 0)
+			buffer.writeu8(b, 1, fc.Ping0.id)
 			wBatch.pos = Cursor.writeVarUint(b, 2, floodN)
 		end
 		recvBox.fn(p1, Cursor.finish(wBatch), false)
 		check(netHits == 0, `Network coalesced 0-arg flood leaked {netHits}`)
 
 		local repBuf = buffer.create(Safety.LIMITS.NET.maxItems + 5)
-		buffer.fill(repBuf, 0, 0)
+		buffer.fill(repBuf, 0, fc.Ping0.id)
 		recvBox.fn(p1, repBuf, false)
 		check(netHits == 0, `Network repeated 0-arg flood leaked {netHits}`)
 		srv.destroy()
+
+		-- Same on Parallel.attachWorker
+		local topics: { [string]: (...any) -> () } = {}
+		local fakeActor: any = {
+			SendMessage = function(_self: any, topic: string, ...: any)
+				local fn = topics[topic]
+				if fn then
+					fn(...)
+				end
+			end,
+			BindToMessageParallel = function(_self: any, topic: string, fn: (...any) -> ())
+				topics[topic] = fn
+				return {
+					Disconnect = function()
+						topics[topic] = nil
+					end,
+				}
+			end,
+		}
+		local workerHits = 0
+		local wConn = Ion.attachWorker(zeroSchema, {
+			name = "FloodWorker",
+			actor = fakeActor,
+			isServer = true,
+			validate = true,
+			on = {
+				ParPing0 = function()
+					workerHits += 1
+				end,
+			},
+		})
+		local wPool = Ion.createPool({ fakeActor }, "FloodWorker")
+		local parRepBuf = buffer.create(Safety.LIMITS.NET.maxItems + 5)
+		buffer.fill(parRepBuf, 0, fc.ParPing0.id)
+		wPool.forwardRaw(p1, p1, parRepBuf, false)
+		check(workerHits == 0, `Parallel.attachWorker 0-arg flood leaked {workerHits}`)
+		-- Confirm normal single 0-arg frame still delivers
+		local oneBuf = buffer.create(1)
+		buffer.writeu8(oneBuf, 0, fc.ParPing0.id)
+		wPool.forwardRaw(p1, p1, oneBuf, false)
+		check(workerHits == 1, `Parallel.attachWorker valid 0-arg frame expected 1, got {workerHits}`)
+		wConn.Disconnect()
+		wPool.destroy()
 	end
 
 	-- 15.8 Stale RPC Disconnect() handle NOT unregistering a newer registration of the same function fn
@@ -1756,6 +2038,61 @@ do
 		h2.Disconnect()
 		cli.destroy()
 		srv.destroy()
+	end
+
+	-- 15.9 Parallel.attachWorker().Disconnect() with userdata proxy (newproxy(true)) actually disconnects!
+	do
+		local discCount = 0
+		local udActor: any = {
+			SendMessage = function() end,
+			BindToMessageParallel = function(_self: any, _topic: string, _fn: (...any) -> ())
+				local proxy = newproxy(true)
+				local mt = getmetatable(proxy)
+				mt.__index = {
+					Disconnect = function()
+						discCount += 1
+					end,
+				}
+				return proxy
+			end,
+		}
+		local uConn = Ion.attachWorker({ Ping = Ion.toServer(Ion.u8) }, {
+			name = "UdProxyWorker",
+			actor = udActor,
+			isServer = true,
+			fanout = function() end,
+		})
+		uConn.Disconnect()
+		check(discCount == 3, `Parallel.attachWorker().Disconnect() must disconnect userdata proxies (got {discCount}/3)`)
+	end
+
+	-- 15.10 Parallel.createOutbox: re-entrant push during drain preserved on next drain, nil broadcast key round-trips, destroy() works
+	do
+		local ob = Ion.createOutbox("ReEntrantBox", 1)
+		local b1 = buffer.fromstring("one")
+		local b2 = buffer.fromstring("two")
+		ob.push(1, nil, b1, true)
+		local firstKeys: { any } = {}
+		local firstCount = ob.drain(function(peer, buf, lossy)
+			table.insert(firstKeys, if peer == nil then "NIL" else peer)
+			check(buffer.tostring(buf) == "one" and lossy == true, "outbox nil broadcast payload mismatch")
+			ob.push(1, 42, b2, false) -- re-entrant push during drain!
+		end)
+		check(firstCount == 1 and firstKeys[1] == "NIL", "outbox first drain nil broadcast failed")
+
+		local secondPeer: any = nil
+		local secondPayload = ""
+		local secondCount = ob.drain(function(peer, buf, lossy)
+			secondPeer = peer
+			secondPayload = buffer.tostring(buf)
+			check(lossy == false, "outbox re-entrant lossy flag mismatch")
+		end)
+		check(secondCount == 1 and secondPeer == 42 and secondPayload == "two", "outbox re-entrant push during drain was lost")
+
+		ob.push(1, 7, b1, false)
+		ob.destroy()
+		local afterDestroy = ob.drain(function() end)
+		check(afterDestroy == 0, "outbox.destroy() must clear buffered items")
 	end
 
 	-- 15.11 Checked encode validation: vec2 1e40 overflow, vec3f16 70000, cframeQ invalid rotCodec, SoA non-boolean in required bool column
