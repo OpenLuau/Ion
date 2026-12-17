@@ -1,226 +1,209 @@
--- Run with "lune run tools/check" from the checkout root.
-local luau = require("@lune/luau")
-local fs = require("@lune/fs")
-local roblox = require("@lune/roblox")
-local Vec, Vec2, Col3, CF = roblox.Vector3, roblox.Vector2, roblox.Color3, roblox.CFrame
-local env = {
-	Vector3 = Vec,
-	Vector2 = Vec2,
-	Color3 = Col3,
-	CFrame = CF,
-}
+--!strict
+-- Portable Ion v0.2 test runner (Lune).
+-- Run with: lune run tools/check
+-- Or run individual suites with Luau: luau --codegen -O2 tests/runtime_check.luau
 
-local function loadModule(path)
-	return luau.load(fs.readFile(path .. ".luau"), {
-		debugName = path,
-		environment = env,
-		injectGlobals = true,
-	})()
+local fs = require("@lune/fs")
+local process = require("@lune/process")
+
+local requireTypes = process.env.CI == "true" or process.env.CI == "1"
+for _, arg in process.args do
+	if arg == "--require-types" then
+		requireTypes = true
+	elseif arg ~= "--" then
+		error(`Unknown argument for tools/check.luau: {arg}`, 0)
+	end
 end
-local S = loadModule("src/Serializer")
-local N = loadModule("src/Network")
-local generate = require("./generator")
-local count = 0
-local function register(name, fn)
-	local ok, reason = pcall(fn)
-	assert(ok, name .. "   " .. tostring(reason))
-	count += 1
+
+local function run(program: string, args: { string }): string
+	local res = process.exec(program, args)
+	if #res.stdout > 0 then
+		print(res.stdout)
+	end
+	if #res.stderr > 0 then
+		warn(res.stderr)
+	end
+	assert(res.ok, `{program} {table.concat(args, " ")} failed with code {res.code}`)
+	return res.stdout
 end
-loadModule("tests/Serializer_Test")(register, S, Vec, false)
-loadModule("tests/Network_Test")(register, S, N)
-register("RPC releases completed timers and failed requests", function()
-	local timers, receive, packet, fail = {}, nil, nil, false
-	local scheduler = {
-		delay = function(_, fn)
-			timers[fn] = true
-			return fn
-		end,
-		cancel = function(fn)
-			assert(timers[fn])
-			timers[fn] = nil
-		end,
-	}
-	local network = luau.load(fs.readFile("src/Network.luau"), {
-		environment = {
-			task = scheduler,
-		},
-		injectGlobals = true,
-	})()
-	local net = network.create("Timers", {
-		Q = network.query(1, S.u8, S.u8),
-	}, {}, function(_, _, _, recv)
-		receive = recv
-		return {
-			server = false,
-			close = function() end,
-			send = function(_, b)
-				if fail then
-					error("send failure")
-				end
-				packet = b
-			end,
-		}
-	end)
-	local function request(v)
-		local ok, result
-		local thread = coroutine.create(function()
-			ok, result = pcall(net.Q.Invoke, net.Q, v, 5)
-		end)
-		assert(coroutine.resume(thread))
-		return function()
-			return ok, result
+
+local function runQuiet(program: string, args: { string }): string
+	local res = process.exec(program, args)
+	if not res.ok then
+		if #res.stdout > 0 then
+			print(res.stdout)
+		end
+		if #res.stderr > 0 then
+			warn(res.stderr)
+		end
+		error(`{program} {table.concat(args, " ")} failed with code {res.code}`, 0)
+	end
+	return res.stdout
+end
+
+local function hasTool(program: string, args: { string }): boolean
+	local ok, res = pcall(process.exec, program, args)
+	return ok and (res :: any).ok == true
+end
+
+local function findGlobalTypes(): string?
+	local envDefs = process.env.LUAU_LSP_DEFS
+	if envDefs ~= nil and #envDefs > 0 and fs.isFile(envDefs) then
+		return envDefs
+	end
+	if fs.isFile("globalTypes.d.luau") then
+		return "globalTypes.d.luau"
+	end
+	local home = process.env.HOME
+	if home == nil or #home == 0 then
+		return nil
+	end
+	local sertRoot = `{home}/.cache/sert/luau-lsp`
+	if fs.isDir(sertRoot) then
+		local entries = fs.readDir(sertRoot)
+		table.sort(entries)
+		for i = #entries, 1, -1 do
+			local candidate = `{sertRoot}/{entries[i]}/globalTypes.d.luau`
+			if fs.isFile(candidate) then
+				return candidate
+			end
 		end
 	end
-	assert(request(300)() == false)
-	fail = true
-	assert(request(1)() == false)
-	fail = false
-	assert(next(net._state.pendingQ) == nil and next(timers) == nil)
-	local first = request(2)
-	local id = buffer.readu16(packet, 1)
-	net._state.nextQid = id - 1
-	local second = request(3)
-	assert(buffer.readu16(packet, 1) ~= id)
-	local reply = buffer.create(5)
-	buffer.writeu8(reply, 0, 1)
-	buffer.writeu16(reply, 1, id)
-	buffer.writeu8(reply, 3, 1)
-	buffer.writeu8(reply, 4, 42)
-	receive(nil, reply, false)
-	local ok, res = first()
-	assert(ok and res == 42 and second() == nil)
-	-- A duplicate response cannot complete another pending request.
-	receive(nil, reply, false)
-	assert(second() == nil)
-	local timeout = next(timers)
-	assert(timeout and next(timers, timeout) == nil)
-	timers[timeout] = nil
-	timeout()
-	assert(second() == false and next(net._state.pendingQ) == nil)
-	-- The second request has timed out. Its late reply must be ignored.
-	local expiredId = buffer.readu16(packet, 1)
-	local third = request(4)
-	buffer.writeu16(reply, 1, expiredId)
-	receive(nil, reply, false)
-	assert(third() == nil)
-	net:Destroy()
-	assert(third() == false and next(timers) == nil)
-end)
-register("Examples filter public rows, respect closed portals and reuse output", function()
-	local portals = loadModule("examples/PortalZones")({ 1, 2, 3 }, { {
-		a = 1,
-		b = 2,
-	}, {
-		a = 2,
-		b = 3,
-		open = false,
-	} })
-	assert(portals[1][2] and not portals[1][3])
-	local viewer = {
-		id = 1,
-		position = vector.zero,
-		zone = 1,
-	}
-	local nearby = {
-		id = 2,
-		position = vector.create(-1, 0, 0),
-		zone = 2,
-	}
-	local hidden = {
-		id = 3,
-		position = vector.create(2, 0, 0),
-		zone = 3,
-	}
-	local grid = loadModule("examples/SpatialInterest")(5)
-	grid.rebuild({ viewer, nearby, hidden })
-	local visible = grid.query(viewer, {}, portals[1])
-	assert(#visible == 1 and visible[1] == nearby)
-	local selectRows = loadModule("examples/ActiveRows")(table.freeze(visible))
-	local rows, full = selectRows(visible, {})
-	assert(full and rows == visible)
-	rows, full = selectRows(visible, { nearby, hidden })
-	assert(not full and #rows == 1 and rows[1] == nearby)
-	grid.rebuild({ viewer })
-	assert(#grid.query(viewer, {}, portals[1]) == 0)
-	local filter = loadModule("examples/Interest")(1, 5)
-	local entity = {
-		id = 2,
-		position = Vec.new(3, 0, 0),
-	}
-	local output = filter({ entity }, Vec.zero, 0, {})
-	assert(output[1] == entity)
-	assert(#filter({ entity }, Vec.zero, 1, output) == 0)
-end)
-
-register("The fixed roster example fits in one unreliable payload", function()
-	local codec = loadModule("examples/ColumnSnapshot")(S).Entities
-	local data = S.encode(codec, {
-		tick = 255,
-		values = table.create(600, 1),
-	})
-	assert(buffer.len(data) == 601 and #S.decode(codec, data).values == 600)
-end)
-
-local schema = loadModule("tests/fixtures/Schema")(S)
-local compiled = loadModule("tests/fixtures/Compiled")
-
-register("Ion.batched checks values and defers sends until flush", function()
-	local sent = 0
-	local function open()
-		return {
-			server = true,
-			isPlayer = function(peer)
-				return peer == "recipient"
-			end,
-			send = function(peer, packet)
-				assert(peer == "recipient" and buffer.len(packet) > 0)
-				sent += 1
-			end,
-			close = function() end,
-		}
+	local zedDefs = `{home}/.local/share/zed/extensions/work/luau/globalTypes.RobloxScriptSecurity.d.luau`
+	if fs.isFile(zedDefs) then
+		return zedDefs
 	end
-	local ion = luau.load(fs.readFile("src/Ion.luau"), {
-		environment = {
-			script = {
-				Network = N,
-				Serializer = S,
-				Transport = {
-					open = open,
-				},
-			},
-			require = function(module)
-				return module
-			end,
-		},
-		injectGlobals = true,
-	})()
-	local options = ion.batched(compiled)
-	assert(options.compiled == compiled and options.batch)
-	local net = ion.create("Bursts", {
-		Score = ion.toClient(S.u8),
-	}, options)
-	assert(not pcall(function()
-		net.Score:FireClient("recipient", 256)
-	end))
-	net.Score:FireClient("recipient", 42)
-	assert(sent == 0)
-	net:Flush()
-	assert(sent == 1)
-	net:Destroy()
-end)
+	return nil
+end
 
-loadModule("tests/Compiled_Test")(register, S, Vec, schema, compiled, N)
-loadModule("tests/Integration_Test")(register, S, N, generate, {
-	Vector3 = Vec,
-	Vector2 = Vec2,
-	Color3 = Col3,
-	CFrame = CF,
-	load = function(src, name)
-		return luau.load(src, {
-			debugName = name,
-			environment = env,
-			injectGlobals = true,
-		})
-	end,
-})
-print("Passed " .. count .. " portable checks")
+run("luau", { "-O2", "tests/runtime_check.luau" })
+run("luau", { "--codegen", "-O2", "tests/runtime_check.luau" })
+
+-- Verify standalone serializer bundle loads cleanly and matches src/init.luau's codec subset
+do
+	local stageDir = "bench/.cache/gen/serializer_check"
+	local runnerPath = "bench/.cache/gen/serializer_check_runner.luau"
+	if fs.isDir(stageDir) then
+		fs.removeDir(stageDir)
+	end
+	fs.writeDir(stageDir)
+	fs.writeFile(`{stageDir}/init.luau`, fs.readFile("serializer/init.luau"))
+	for _, modName in { "Codecs", "Cursor", "Plan", "Safety", "SoA", "Delta" } do
+		fs.writeFile(`{stageDir}/{modName}.luau`, fs.readFile(`src/{modName}.luau`))
+	end
+	fs.writeFile(
+		runnerPath,
+		[[--!strict
+local Ion = require("../../../src")
+local IonCodecs = require("./serializer_check")
+
+local NETWORK_ONLY: { [string]: boolean } = {
+	toServer = true,
+	toClient = true,
+	rpc = true,
+	net = true,
+}
+
+for k, v in IonCodecs :: { [string]: any } do
+	assert(not NETWORK_ONLY[k], `serializer/init.luau unexpectedly exported network key "{k}"`)
+	local srcVal = (Ion :: any)[k]
+	assert(srcVal ~= nil, `serializer/init.luau exported unknown key "{k}" missing from src/init.luau`)
+	assert(type(v) == type(srcVal), `serializer/init.luau key "{k}" type mismatch ({type(v)} vs {type(srcVal)})`)
+end
+
+for k in Ion :: { [string]: any } do
+	if not NETWORK_ONLY[k] then
+		assert((IonCodecs :: any)[k] ~= nil, `serializer/init.luau missing codec export "{k}" from src/init.luau`)
+	end
+end
+
+for _, reqKey in { "LIMITS", "encode", "decode", "decodeSafe", "decodeEach", "decodeEachSafe", "bindDelta", "soa", "soaColumns", "delta" } do
+	assert((IonCodecs :: any)[reqKey] ~= nil, `serializer/init.luau missing required export "{reqKey}"`)
+end
+
+local Row = IonCodecs.struct({ id = IonCodecs.u16, flag = IonCodecs.bool })
+local Cols = IonCodecs.soaColumns(Row, { max = 8 })
+local colBuf = IonCodecs.encode(Cols, { id = { 1, 2 }, flag = { true, false } })
+local decCols, colErr = IonCodecs.decodeSafe(Cols, colBuf)
+assert(colErr == nil and decCols ~= nil and decCols.id[2] == 2 and decCols.flag[1] == true, "serializer soaColumns smoke failed")
+
+local seen = 0
+local eachN, eachErr = IonCodecs.decodeEachSafe(IonCodecs.array(Row, 8), IonCodecs.encode(IonCodecs.array(Row, 8), { { id = 7, flag = true } }), function(_i, r)
+	seen += r.id
+end)
+assert(eachErr == nil and eachN == 1 and seen == 7, "serializer decodeEachSafe smoke failed")
+
+local D = IonCodecs.bindDelta(IonCodecs.delta(Row), nil)
+local dBuf = D:encode({ id = 1, flag = false }, { id = 1, flag = true })
+local patched, dErr = D:decodeSafe({ id = 1, flag = false }, dBuf)
+assert(dErr == nil and patched ~= nil and patched.flag == true, "serializer bindDelta smoke failed")
+print("Verified standalone serializer runtime exports (serializer/init.luau)")
+]]
+	)
+	local serOk, serErr = pcall(function()
+		run("luau", { "-O2", runnerPath })
+	end)
+	if fs.isFile(runnerPath) then
+		fs.removeFile(runnerPath)
+	end
+	if fs.isDir(stageDir) then
+		fs.removeDir(stageDir)
+	end
+	assert(serOk, tostring(serErr))
+end
+
+-- Static Luau New Solver type contract checks (mandatory under --require-types or CI=true/1)
+if hasTool("rojo", { "--version" }) and hasTool("luau-lsp", { "--version" }) then
+	local defs = findGlobalTypes()
+	if defs ~= nil then
+		local smPath = "bench/.cache/gen/tests_sourcemap.json"
+		runQuiet("rojo", { "sourcemap", "tests.project.json", "-o", smPath })
+		local typeOk, typeErr = pcall(function()
+			run("luau-lsp", {
+				"analyze",
+				"--flag:LuauSolverV2=true",
+				"--sourcemap",
+				smPath,
+				`--definitions={defs}`,
+				"tests/TypeContracts.luau",
+			})
+		end)
+		if fs.isFile(smPath) then
+			fs.removeFile(smPath)
+		end
+		assert(typeOk, tostring(typeErr))
+		print("Verified Luau New Solver type contracts (tests/TypeContracts.luau)")
+
+		local serSmPath = "bench/.cache/gen/serializer_sourcemap.json"
+		runQuiet("rojo", { "sourcemap", "serializer.project.json", "-o", serSmPath })
+		local serTypeOk, serTypeErr = pcall(function()
+			run("luau-lsp", {
+				"analyze",
+				"--flag:LuauSolverV2=true",
+				"--sourcemap",
+				serSmPath,
+				`--definitions={defs}`,
+				"serializer/init.luau",
+			})
+		end)
+		if fs.isFile(serSmPath) then
+			fs.removeFile(serSmPath)
+		end
+		assert(serTypeOk, tostring(serTypeErr))
+		print("Verified Luau New Solver serializer contracts (serializer/init.luau)")
+	else
+		local msg = "Skipping luau-lsp analyze (set LUAU_LSP_DEFS to Roblox globalTypes.d.luau to enable)"
+		if requireTypes then
+			error(`--require-types / CI failed: {msg}`, 0)
+		end
+		print(msg)
+	end
+else
+	local msg = "Skipping luau-lsp analyze (rojo or luau-lsp not installed)"
+	if requireTypes then
+		error(`--require-types / CI failed: {msg}`, 0)
+	end
+	print(msg)
+end
+
+print("All Ion v0.2 portable checks passed.")

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Format, Typecheck, Tests & Builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Rokit toolchain
+        uses: CompeyDev/setup-rokit@1d9390883f7ebce19d48f5b8d006e11d387c92ab # v0.2.1
+        with:
+          version: v1.2.0
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Download Roblox globalTypes.d.luau
+        run: |
+          set -euo pipefail
+          LSP_VER=$(python3 -c 'import tomllib; print(tomllib.load(open("rokit.toml", "rb"))["tools"]["luau-lsp"].split("@", 1)[1])')
+          curl -fsSL --retry 3 --retry-all-errors \
+            "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/${LSP_VER}/scripts/globalTypes.d.luau" \
+            -o "$RUNNER_TEMP/globalTypes.d.luau"
+          echo "LUAU_LSP_DEFS=$RUNNER_TEMP/globalTypes.d.luau" >> "$GITHUB_ENV"
+
+      - name: Check formatting
+        run: stylua --check .
+
+      - name: Run portable checks and Luau New Solver type contracts
+        run: lune run tools/check -- --require-types
+
+      - name: Verify Rojo builds
+        run: |
+          set -euo pipefail
+          rojo build default.project.json -o "$RUNNER_TEMP/Ion.rbxm"
+          rojo build serializer.project.json -o "$RUNNER_TEMP/IonSerializer.rbxm"
+          rojo build tests.project.json -o "$RUNNER_TEMP/IonTests.rbxl"

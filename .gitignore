@@ -3,3 +3,7 @@
 *.rbxm
 *.rbxl
 __pycache__/
+bench/.cache/
+bench/*.svg
+bench/*.json
+plexer/
