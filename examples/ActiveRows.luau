@@ -3,8 +3,11 @@
 -- membership changes. Entity tables stay mutable and keep stable identities.
 return function<T>(initial: { T })
 	assert(table.isfrozen(initial), "freeze the visibility list")
-	local previous: { T }? = nil
+	local previous: { T } = initial
 	local members: { [T]: boolean } = {}
+	for _, row in initial do
+		members[row] = true
+	end
 	-- Grow with the active set. Clearing a full-roster-sized table
 	-- costs time even when only a few rows changed.
 	local output: { T } = {}

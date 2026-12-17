@@ -1,13 +1,28 @@
 --!strict
--- Fixed 100-slot snapshot. For slot i in 1..100, write action at i,
--- id at 100+i, phase at 200+i, rotation at 300+i, team at 400+i,
--- velocity at 500+i. Build these columns directly during simulation.
--- tick is a wrapping u8. Both peers must agree on the slot layout.
-return function(S: typeof(require(game:GetService("ReplicatedStorage").Ion.Serializer)))
+-- 100-entity snapshot codecs in Ion v2.
+-- Uses columnar SoA (row-table or column-table output) with zigzag-delta IDs
+-- plus a key-addressed copy-on-write delta codec for incremental ticks.
+return function(Ion: any)
+	local Entity = Ion.struct({
+		id = Ion.u16,
+		action = Ion.u8,
+		phase = Ion.u8,
+		rotation = Ion.u8,
+		team = Ion.u8,
+		velocity = Ion.u8,
+	})
+
 	return {
-		Entities = S.struct({
-			tick = S.u8,
-			values = S.fixedArray(S.u8, 600),
+		SnapshotRows = Ion.struct({
+			tick = Ion.u8,
+			entities = Ion.soa(Entity, { max = 100, delta = { "id" } }),
+		}),
+		SnapshotColumns = Ion.struct({
+			tick = Ion.u8,
+			entities = Ion.soaColumns(Entity, { max = 100, delta = { "id" } }),
+		}),
+		EntityDelta = Ion.delta(Ion.keyedArray("id", Entity, 100), {
+			epsilon = 0.01,
 		}),
 	}
 end

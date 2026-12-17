@@ -1,6 +1,12 @@
 {
-  "name": "Serializer",
+  "name": "IonCodecs",
   "tree": {
-    "$path": "src/Serializer.luau"
+    "$path": "serializer",
+    "Codecs": { "$path": "src/Codecs.luau" },
+    "Cursor": { "$path": "src/Cursor.luau" },
+    "Plan": { "$path": "src/Plan.luau" },
+    "Safety": { "$path": "src/Safety.luau" },
+    "SoA": { "$path": "src/SoA.luau" },
+    "Delta": { "$path": "src/Delta.luau" }
   }
 }

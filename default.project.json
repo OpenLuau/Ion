@@ -1,16 +1,6 @@
 {
   "name": "Ion",
   "tree": {
-    "$path": "src/Ion.luau",
-    "Serializer": {
-      "$path": "src/Serializer.luau"
-    },
-    "Network": {
-      "$path": "src/Network.luau"
-    },
-    "Dispatch": { "$path": "src/Dispatch.luau" },
-    "Transport": {
-      "$path": "src/Transport.luau"
-    }
+    "$path": "src"
   }
 }

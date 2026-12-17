@@ -1,71 +1,115 @@
 --!strict
--- Static consumer check. Requiring this module never opens a network.
+-- Static consumer check for Ion v0.2 Luau New Solver type inference.
+-- Requiring this module never opens a network.
 local storage = game:GetService("ReplicatedStorage")
 local Ion = require(storage.Ion)
-local Serializer = Ion.Serializer
 
-local sample = Serializer.struct({
-	id = Serializer.u16,
-	active = Serializer.bool,
+local Sample = Ion.struct({
+	id = Ion.u16,
+	active = Ion.bool,
+	action = Ion.enum({ Idle = true, Move = true, Attack = true }),
 })
-local columns = Serializer.columns({
-	id = Serializer.u16,
-	active = Serializer.bool,
-}, 32)
-local change = Serializer.union("kind", {
-	add = Serializer.struct({
-		kind = Serializer.enum({ "add" }),
-		count = Serializer.u8,
-	}),
-	remove = Serializer.struct({
-		kind = Serializer.enum({ "remove" }),
-		reason = Serializer.string(32),
-	}),
-})
+type SampleRow = Ion.Infer<typeof(Sample)>
 
-return function(player: Player, isServer: boolean, columnData: buffer, changeData: buffer, listData: buffer)
-	local rows = Serializer.decode(columns, columnData)
-	local ids: { number } = rows.id
-	local flags: { boolean } = rows.active
-	local update: {
-		kind: string,
-		count: number,
-	} | {
-		kind: string,
-		reason: string,
-	} = Serializer.decode(change, changeData)
-	local samples: {
-		{
-			id: number,
-			active: boolean,
-		}
-	} = Serializer.decode(Serializer.array(sample, 8), listData)
-	local network = Ion.create("Types", {
-		Changed = Ion.toClient(sample),
-		Ready = Ion.toServer(Serializer.bool),
-		Lookup = Ion.query(Serializer.u16, sample),
-	}, Ion.batched(require(storage.Compiled)))
-	local parallelWorkers: number = network:Describe().events[1].parallelWorkers
-	assert(parallelWorkers == 0)
-	local response: {
-		id: number,
-		active: boolean,
-	}? = nil
-	if isServer and #ids > 0 then
-		network.Changed:FireClient(player, {
-			id = ids[1],
-			active = flags[1],
-		})
-		network.Ready:OnServer(function(sender, ready)
+local Samples = Ion.array(Sample, 32)
+local SampleSoA = Ion.soa(Sample, { max = 32, delta = { "id" } })
+local SampleSoACols = Ion.soaColumns(Sample, { max = 32, delta = { "id" } })
+local SampleDelta = Ion.delta(Ion.keyedArray("id", Sample, 32))
+
+local Change = Ion.tagged({
+	add = Ion.struct({
+		count = Ion.u8,
+	}),
+	remove = Ion.struct({
+		reason = Ion.str(32),
+	}),
+}, "kind")
+
+return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: buffer, changeBuf: buffer, deltaBuf: buffer)
+	local rows: { SampleRow } = Ion.decode(Samples, sampleBuf)
+	Ion.decodeEach(Samples, sampleBuf, function(i: number, row: any)
+		assert(i >= 1 and row ~= nil)
+	end)
+	local countEach: number?, errEach: string? = Ion.decodeEachSafe(Samples, sampleBuf, function(i: number, row: any)
+		assert(i >= 1 and row ~= nil)
+	end)
+	assert(type(countEach) == "number" and (errEach == nil or type(errEach) == "string"))
+	local soaRows: { SampleRow } = Ion.decode(SampleSoA, soaBuf)
+	local soaCols = Ion.decode(SampleSoACols, soaBuf)
+	local firstColId: number = soaCols.id[1]
+	local firstColActive: boolean = soaCols.active[1]
+	local firstColAction: "Idle" | "Move" | "Attack" = soaCols.action[1]
+	local reencodedCols: buffer = Ion.encode(SampleSoACols, soaCols)
+	assert(firstColId >= 0 and type(firstColActive) == "boolean" and type(firstColAction) == "string" and buffer.len(reencodedCols) >= 0)
+	local change = Ion.decode(Change, changeBuf)
+	local boundDelta = Ion.bindDelta(SampleDelta, nil)
+	local patched, err = boundDelta:decodeSafe(rows, deltaBuf)
+
+	local schema = {
+		Changed = Ion.toClient(Sample),
+		Frames = Ion.toClient(SampleSoA),
+		Move = Ion.toServer(Ion.u16, Ion.vec3, { unreliable = true }),
+		Ready = Ion.toServer(Ion.bool),
+		Batch6 = Ion.toServer(Ion.u8, Ion.u16, Ion.u32, Ion.bool, Ion.f32, Ion.str(16), { unreliable = true }),
+		Snapshot8 = Ion.toClient(Ion.u8, Ion.u16, Ion.u32, Ion.i8, Ion.i16, Ion.i32, Ion.bool, Ion.str(16), { immediate = true }),
+		Lookup = Ion.rpc(Ion.u16, Sample),
+	}
+	local net = Ion.net("Types", schema)
+
+	local stats = net.stats()
+	local sentCount: number = stats.Changed.sent
+	assert(sentCount >= 0, "sent count must be non-negative")
+
+	local response: SampleRow? = nil
+	if isServer and #rows > 0 then
+		net.Changed.send(player, rows[1])
+		net.Changed.sendMany(player, rows)
+		net.Changed.broadcast(rows[1])
+		net.Changed.broadcastMany(rows)
+		net.Changed.sendList({ player }, rows[1])
+		net.Changed.sendExcept(player, rows[1])
+		net.Snapshot8.send(player, 1, 2, 3, -1, -2, -3, true, "ok")
+		net.Snapshot8.broadcast(1, 2, 3, -1, -2, -3, false, "all")
+		net.Ready.onAsync(function(sender: Player, ready: boolean)
 			local name: string = sender.Name
 			local enabled: boolean = ready
 			print(name, enabled)
 		end)
+		net.Ready.onBatch(function(sender: Player, flags: { boolean })
+			print(sender.Name, #flags)
+		end)
+		net.Move.on(function(sender: Player, id: number, pos: Vector3)
+			print(sender.Name, id, pos.X)
+		end)
+		net.Batch6.on(function(sender: Player, a: number, b: number, c: number, d: boolean, e: number, f: string)
+			print(sender.Name, a, b, c, d, e, f)
+		end)
+		net.Lookup.handle(function(_sender: Player, id: number): SampleRow
+			return { id = id, active = true, action = "Idle" }
+		end)
 	elseif not isServer then
-		local setReady: (boolean) -> () = network.Ready:Sender()
-		setReady(true)
-		response = network.Lookup:Invoke(1, 5)
+		net.Ready.send(true)
+		net.Ready.sendMany({ true, false })
+		net.Move.send(1, Vector3.new(1, 2, 3))
+		net.Batch6.send(1, 2, 3, true, 1.5, "hi")
+		net.Changed.on(function(row: SampleRow)
+			local id: number = row.id
+			local active: boolean = row.active
+			print(id, active)
+		end)
+		net.Changed.onBatch(function(batch: { SampleRow })
+			print(#batch)
+		end)
+		net.Frames.onView(function(idx: number, row: any)
+			print(idx, row)
+		end)
+		net.Snapshot8.on(function(a: number, b: number, c: number, d: number, e: number, f: number, g: boolean, h: string)
+			print(a, b, c, d, e, f, g, h)
+		end)
+		response = net.Lookup.call(1, 5)
 	end
-	network:Destroy()
-	return response, update, samples
+
+	net.flush()
+	net.destroy()
+	return response, change, soaRows, soaCols, patched, err
 end
