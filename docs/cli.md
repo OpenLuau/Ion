@@ -1,94 +1,86 @@
-# Ion CLI
+# Ion AOT CLI
 
-Compile a trusted schema factory from the repository root with [Lune](https://lune-org.github.io/docs/). No plugin or Studio session is required.
+Ion v0.2 runs in pure Luau with no required build step. When you want peak CPU throughput on hot schemas, `tools/ion.luau` compiles a schema factory into a self-contained `--!native --!optimize 2` Luau module with [Lune](https://lune-org.github.io/docs/). No Studio session is required.
 
 ```sh
-lune run tools/ion preview tests/fixtures/Schema.luau
-lune run tools/ion check tests/fixtures/Schema.luau
+lune run tools/ion compile path/to/Schema.luau
+lune run tools/ion check path/to/Schema.luau
 ```
 
-`preview` reports what would change. `check` compares the generated module with the file on disk. Neither command writes the output. The compiler executes the schema factory, so review it first.
+## Schema factory contract
 
-The Windows examples below use a [standalone build](#portable-use-and-development) in the project root. From the Ion checkout, replace `.\ion.exe` with `lune run tools/ion` and use paths relative to that checkout.
+Write a standalone Luau module that returns a function accepting `Ion` and returning a table of channel specs (`Ion.toServer`, `Ion.toClient`, `Ion.rpc`) or standalone codecs:
 
-## Start a project
+```luau
+-- Schema.luau
+return function(Ion)
+	local Entity = Ion.struct({
+		id = Ion.u16,
+		hp = Ion.u8,
+		pos = Ion.vec3Q(1 / 16),
+		grounded = Ion.bool,
+	})
 
-Run these commands in a new folder. Skip `init` if you already have a schema.
+	return {
+		Move = Ion.toServer(Ion.u16, Ion.vec3, { unreliable = true }),
+		Snapshot = Ion.toClient(Ion.soa(Entity, { max = 256, delta = { "id" } }), { unreliable = true }),
+		BuyItem = Ion.rpc(Ion.u16, Ion.bool),
+	}
+end
+```
 
-~~~powershell
-.\ion.exe init
-.\ion.exe watch
-~~~
+The CLI executes the schema module locally in Lune without Roblox `game` globals or services. Only compile trusted schema files, avoid `game:GetService(...)` calls inside the factory, and keep the returned table deterministic.
 
-`init` creates `Schema.luau` and `Compiled.luau`. Open the schema and save a change. Watch checks the input every 250 ms, keeps the last good output on errors and skips identical writes. Press Ctrl+C to stop.
+## Commands and options
 
-For an existing Rojo project, use the path to your schema. The output defaults to `Compiled.luau` beside it. Create the parent folders first.
+```sh
+lune run tools/ion compile <Schema.luau> [-o <Output.luau>] [--strict] [--force]
+lune run tools/ion check   <Schema.luau> [-o <Output.luau>] [--strict]
+```
 
-~~~powershell
-.\ion.exe preview src/shared/Schema.luau
-.\ion.exe compile src/shared/Schema.luau
-.\ion.exe watch src/shared/Schema.luau
-~~~
+- `compile`: Generates the AOT bindings module and writes it to the target path.
+- `check`: Generates the module in memory and compares it byte-for-byte with the file on disk. Exits with code 1 if the file is missing or out of date.
+- `-o <Output.luau>`: Sets a custom output path. When omitted, the CLI writes to `<Schema>.compiled.luau` beside the input file (replacing the trailing `.luau` suffix).
+- `--strict`: Fails with exit code 1 if any codec in the schema cannot be AOT-compiled (partial compilation), so full-network `Compiled.create` is always emitted. Pass `{ validate = true }` to `Ion.net` for runtime-checked outbound writers.
+- `--force`: Allows `compile` to overwrite an existing file that does not carry Ion's generated file header.
 
-`preview` shows the output path, whether it would be created, updated or blocked, writer mode, source size and codec coverage without writing. Use `-o path/to/Bindings.luau` to choose another output relative to your working directory. The compiler refuses to replace unrelated files.
+### File safety guards
 
-## VS Code
+To prevent accidental data loss, `compile` enforces two overwrite guards:
 
-Merge this task into the `tasks` array in `.vscode/tasks.json`. Run **Tasks: Run Task** and choose **Ion watch**. Adjust the schema path to match your project.
+1. **Self-overwrite protection:** Writing to the input schema path itself is always refused, even when `--force` is passed.
+2. **Non-generated file protection:** If the target path already exists and does not start with the Ion generated header, `compile` refuses to overwrite it unless `--force` is explicitly provided.
 
-~~~json
-{
-  "label": "Ion watch",
-  "type": "process",
-  "command": "${workspaceFolder}/ion.exe",
-  "args": ["watch", "src/shared/Schema.luau"],
-  "isBackground": true,
-  "problemMatcher": []
-}
-~~~
+## Using the generated module
 
-## Use the generated module
+Sync the Ion runtime, your schema module, and the generated compiled module into `ReplicatedStorage` with Rojo, then pass `compiled` to `Ion.net`:
 
-Sync both files with Rojo. This example assumes the matching Ion runtime, Schema and Compiled modules are in ReplicatedStorage. Require this shared protocol from both sides.
+```luau
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Ion = require(ReplicatedStorage.Ion)
+local schema = require(ReplicatedStorage.Schema)(Ion)
+local compiled = require(ReplicatedStorage.Compiled)
 
-~~~luau
-local shared = game:GetService("ReplicatedStorage")
-local Ion = require(shared.Ion)
-local schema = require(shared.Schema)(Ion.Serializer)
+return Ion.net("Game", schema, {
+	compiled = compiled,
+})
+```
 
-return Ion.create("Example", {
-    Tick = Ion.toClient(schema.Tick),
-}, { compiled = require(shared.Compiled) })
-~~~
+`Ion.net` delegates directly to `compiled.create` while keeping full Luau New Solver type inference from `schema`. Runtime-only peers and compiled peers consume the same layout planner (`src/Plan.luau`) and produce bit-for-bit identical wire bytes, so both sides interoperate freely.
 
-Only compile trusted code. The CLI executes the schema locally. Use a self-contained module returning a function of `S` that returns an event map. Keep it deterministic because compilation can call it multiple times. Vector3 is available. Avoid Studio services and project imports. Watch tracks only the input file.
+If your schema factory returns standalone codecs instead of network channels, the generated module exports their compiled bindings on `compiled.codecs`.
 
-## Tuning and CI
+## CI and testing
 
-~~~powershell
-.\ion.exe compile Schema.luau --auto
-.\ion.exe check Schema.luau --auto
-~~~
+Commit the generated module alongside your schema and run `check` in CI with the same path and flags used to compile it:
 
-- `--auto` uses the Studio plugin’s sender autotuner on the factory’s third return value, such as `return events, nil, {Tick = frame}`. Each frame holds 1 to 1024 representative payloads. The starter includes samples. Local timings can differ from Studio, so measure in your game before relying on a speedup.
-- `--hot=Tick,Move` manually specializes named senders. Choose either this option or `--auto`.
-- Default builds include checked and trusted writers. Runtime validation stays enabled by default. Use `--strict-only` to omit trusted writers.
-- Commit the generated file and run `check` with the same flags and paths in CI. It exits 1 for stale, missing or invalid output. `check --auto` reuses the saved tuning choices without timing again. This also works on Auto output saved by the Studio plugin. Include `--strict-only` if that writer mode was selected. Recompile when samples change to refresh those choices.
+```sh
+lune run tools/ion check tests/fixtures/Schema.luau -o tests/fixtures/Compiled.luau
+```
 
-## Portable use and development
+To run the CLI regression suite from the repository root:
 
-With Lune 0.11.1, use the bundled script from your project folder.
-
-~~~sh
-lune run ion-cli.luau watch src/shared/Schema.luau
-~~~
-
-From the Ion repository root, run from source or rebuild the Windows package.
-
-~~~sh
-lune run tools/ion check tests/fixtures/Schema.luau
-lune run tools/bundleCLI ../ion-cli.luau
-lune build ../ion-cli.luau -o ../ion.exe
-python tools/test_cli.py lune run tools/ion.luau
-python tools/test_cli.py lune run ../ion-cli.luau
-~~~
+```sh
+python3 tools/test_cli.py
+```
