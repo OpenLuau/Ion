@@ -3,26 +3,8 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "Schema": {
-        "$path": "tests/fixtures/Schema.luau"
-      },
-      "Compiled": {
-        "$path": "tests/fixtures/Compiled.luau"
-      },
       "Ion": {
-        "$path": "src/Ion.luau",
-        "Serializer": {
-          "$path": "src/Serializer.luau"
-        },
-        "Network": {
-          "$path": "src/Network.luau"
-        },
-        "Dispatch": {
-          "$path": "src/Dispatch.luau"
-        },
-        "Transport": {
-          "$path": "src/Transport.luau"
-        }
+        "$path": "src"
       }
     },
     "ServerStorage": {
@@ -33,15 +15,6 @@
         },
         "Cases": {
           "$className": "Folder",
-          "Compiled_Test": {
-            "$path": "tests/Compiled_Test.luau"
-          },
-          "Serializer_Test": {
-            "$path": "tests/Serializer_Test.luau"
-          },
-          "Network_Test": {
-            "$path": "tests/Network_Test.luau"
-          },
           "TypeContracts": {
             "$path": "tests/TypeContracts.luau"
           }

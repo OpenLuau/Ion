@@ -1,1 +1,2 @@
 tests/fixtures/Compiled.luau
+bench/.cache

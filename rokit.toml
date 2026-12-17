@@ -1,0 +1,6 @@
+[tools]
+luau = "luau-lang/luau@0.750.0"
+lune = "lune-org/lune@0.10.5"
+rojo = "rojo-rbx/rojo@7.7.1"
+stylua = "johnnymorganz/stylua@2.7.0"
+luau-lsp = "johnnymorganz/luau-lsp@1.70.1"
