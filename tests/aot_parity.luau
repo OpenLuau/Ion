@@ -1284,27 +1284,25 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 	assert(#aotBatchGot == 3 and aotBatchGot[1] == -10 and aotBatchGot[3] == 10, "Runtime-server broadcastMany -> AOT-client onBatch failed")
 	assert(aotViewSum == 65, `Runtime-server SoA -> AOT-client onView mismatch ({aotViewSum})`)
 
+	-- sendRaw from Runtime-server -> AOT-client using frameCodec!
+	local fcInterop = Ion.frameCodec(netSchema, compiled)
+	local rawI8Got = 0
+	aotCli.I8.on(function(v)
+		rawI8Got = v
+	end)
+	rtSrv.sendRaw(p1, fcInterop.I8.encode(42), false)
+	rtSrv.flush()
+	pump()
+	assert(rawI8Got == 42, "sendRaw frameCodec -> AOT-client failed")
+
 	aotCli.destroy()
 	rtSrv.destroy()
-
-	local function schemaIds(schema: { [string]: any }): { [string]: number }
-		local names = {}
-		for k in schema do
-			table.insert(names, k)
-		end
-		table.sort(names)
-		local ids: { [string]: number } = {}
-		for i, k in names do
-			ids[k] = i - 1
-		end
-		return ids
-	end
 
 	-- Part D: Hostile NaN/Inf in SoA fixed columns (f64, vec3f16, f32) + BBUnit padding over AOT server receiveServer -> leaked == 0!
 	do
 		table.clear(pkts)
 		local secSrv = Ion.net("SecParityNet", netSchema, { compiled = compiled, validate = true }, makeT(true))
-		local secIds = schemaIds(netSchema)
+		local fcSec = Ion.frameCodec(netSchema, compiled)
 		local leaked = 0
 		secSrv.U8.on(function()
 			leaked += 1
@@ -1316,9 +1314,7 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 			leaked += 1
 		end)
 
-		local validPrefix = buffer.create(2)
-		buffer.writeu8(validPrefix, 0, secIds.U8)
-		buffer.writeu8(validPrefix, 1, 7)
+		local validPrefix = fcSec.U8.encode(7)
 		local baseSoABuf = Ion.encode(HostileFloatSoA, { { id = 1, d = 1.5, v = vec(1, 2, 3), f = 0.5 } })
 		-- Layout of HostileFloatSoA(n=1): count(u8=1B @0) + fixedFields in alphabetical key order:
 		-- d(f64=8B @1), f(f32=4B @9), id(u8=1B @13), v(vec3f16=6B @14)
@@ -1367,14 +1363,14 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 		for _, entry in hostilePayloads do
 			local label = entry[1] :: string
 			local badPayload = entry[2] :: buffer
-			sRecv(p1, concatFrame(validPrefix, secIds.HostileFloatSoA, badPayload), false)
+			sRecv(p1, concatFrame(validPrefix, fcSec.HostileFloatSoA.id, badPayload), false)
 			assert(leaked == 0, `AOT server receiveServer leaked {leaked} callbacks on HostileFloatSoA {label}`)
 		end
 
 		-- Hostile BBUnit with non-zero padding bit over AOT server receiveServer -> leaked == 0!
 		local badBBPay = Ion.encode(BBUnit, { id = 1, x = 2.0, moving = true, crouched = false })
 		buffer.writeu8(badBBPay, 0, bit32.bor(buffer.readu8(badBBPay, 0), 0x80))
-		sRecv(p1, concatFrame(validPrefix, secIds.BBUnit, badBBPay), false)
+		sRecv(p1, concatFrame(validPrefix, fcSec.BBUnit.id, badBBPay), false)
 		assert(leaked == 0, `AOT server receiveServer leaked {leaked} callbacks on hostile BBUnit padding`)
 
 		secSrv.destroy()
@@ -1386,7 +1382,7 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 			RotSoA = Ion.toServer(Ion.soa(Ion.struct({ r = Ion.rot48 }), { max = 8 })),
 		}
 		local vrSrv = Ion.net("Vec2RotSoANet", Vec2RotSoASchema, { validate = true }, makeT(true))
-		local vrIds = schemaIds(Vec2RotSoASchema)
+		local fcVR = Ion.frameCodec(Vec2RotSoASchema)
 		local vrLeaked = 0
 		vrSrv.Ping.on(function()
 			vrLeaked += 1
@@ -1397,28 +1393,26 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 		vrSrv.RotSoA.on(function()
 			vrLeaked += 1
 		end)
-		local vrPref = buffer.create(2)
-		buffer.writeu8(vrPref, 0, vrIds.Ping)
-		buffer.writeu8(vrPref, 1, 1)
+		local vrPref = fcVR.Ping.encode(1)
 
 		local badV2Nan = buffer.create(9)
 		buffer.writeu8(badV2Nan, 0, 1)
 		buffer.writef32(badV2Nan, 1, 0 / 0)
 		buffer.writef32(badV2Nan, 5, 1.0)
-		sRecv(p1, concatFrame(vrPref, vrIds.V2SoA, badV2Nan), false)
+		sRecv(p1, concatFrame(vrPref, fcVR.V2SoA.id, badV2Nan), false)
 		assert(vrLeaked == 0, `SoA vec2 NaN leaked {vrLeaked}`)
 
 		local badV2Inf = buffer.create(9)
 		buffer.writeu8(badV2Inf, 0, 1)
 		buffer.writef32(badV2Inf, 1, 1.0)
 		buffer.writef32(badV2Inf, 5, math.huge)
-		sRecv(p1, concatFrame(vrPref, vrIds.V2SoA, badV2Inf), false)
+		sRecv(p1, concatFrame(vrPref, fcVR.V2SoA.id, badV2Inf), false)
 		assert(vrLeaked == 0, `SoA vec2 Inf leaked {vrLeaked}`)
 
 		local badRot48 = buffer.create(7)
 		buffer.writeu8(badRot48, 0, 1)
 		buffer.writeu16(badRot48, 5, 0x8000) -- non-zero padding bit at offset +4 of rot48
-		sRecv(p1, concatFrame(vrPref, vrIds.RotSoA, badRot48), false)
+		sRecv(p1, concatFrame(vrPref, fcVR.RotSoA.id, badRot48), false)
 		assert(vrLeaked == 0, `SoA rot48 padding bit leaked {vrLeaked}`)
 
 		vrSrv.destroy()
@@ -1430,7 +1424,7 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 		table.clear(pkts)
 		local bigSrv = Ion.net("Big35Net", bigNetSchema, { compiled = bigCompiled, validate = true, stats = true }, makeT(true))
 		local bigCli = Ion.net("Big35Net", bigNetSchema, { compiled = bigCompiled, validate = true, stats = true }, makeT(false, 1))
-		local bigIds = schemaIds(bigNetSchema)
+		local fcBig = Ion.frameCodec(bigNetSchema, bigCompiled)
 
 		local gotCh01, gotCh30, gotPrimU8, gotColsCount, gotViewSum, gotPing0 = 0, 0, 0, 0, 0, 0
 		bigCli.Ch01.on(function(v)
@@ -1470,7 +1464,7 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 		do
 			local b = Cursor.ensure(wFlood, 10)
 			buffer.writeu8(b, 0, 254) -- BATCH_OPCODE
-			buffer.writeu8(b, 1, bigIds.Ping0)
+			buffer.writeu8(b, 1, fcBig.Ping0.id)
 			wFlood.pos = Cursor.writeVarUint(b, 2, floodCount)
 		end
 		sRecv(p1, Cursor.finish(wFlood), false)
@@ -1478,7 +1472,7 @@ if type(compiledPath) == "string" and compiledPath ~= "" and compiledPath ~= "--
 
 		-- Also repeated individual 0-arg frames exceeding maxItems in one packet -> 0 leaks!
 		local repFlood = buffer.create(Safety.LIMITS.NET.maxItems + 5)
-		buffer.fill(repFlood, 0, bigIds.Ping0)
+		buffer.fill(repFlood, 0, fcBig.Ping0.id)
 		sRecv(p1, repFlood, false)
 		assert(gotPing0 == pingBefore, `AOT server failed to reject repeated 0-arg flood (got {gotPing0 - pingBefore} leaks)`)
 
