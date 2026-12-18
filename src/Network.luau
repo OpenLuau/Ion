@@ -553,8 +553,9 @@ local function flushCursor(state: NetState, peer: any?, w: Writer, unreliable: b
 	local out = Cursor.finish(w, keepCap or n > Cursor.MAX_POOLED_CAP)
 	local refs = w.refs
 	if refs ~= nil and w.refCount ~= 0 then
-		w.refCount = 0;
-		(state.bridge.sendRefs :: (any?, buffer, { any }) -> ())(peer, out, refs)
+		local sendRefs = state.bridge.sendRefs :: (any?, buffer, { any }) -> ()
+		w.refCount = 0
+		sendRefs(peer, out, refs)
 		table.clear(refs)
 		return
 	end
