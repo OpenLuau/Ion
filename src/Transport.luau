@@ -29,6 +29,7 @@ export type Bridge = {
 }
 
 function Transport.open(name: string, signature: string, timeout: number, receive: (Player?, unknown, boolean) -> (), onFrame: (() -> ())?, parallelOpts: ParallelTransportOpts?, onRefs: ((Player?, unknown, unknown) -> ())?): Bridge
+	local handleRefs = onRefs :: (Player?, unknown, unknown) -> () -- only called when onRefs was given
 	local RunService = game:GetService("RunService")
 	local Storage = game:GetService("ReplicatedStorage")
 	local Players = game:GetService("Players")
@@ -93,7 +94,7 @@ function Transport.open(name: string, signature: string, timeout: number, receiv
 						if refs == nil then
 							receive(player, data, false)
 						else
-							onRefs(player, data, refs)
+							handleRefs(player, data, refs)
 						end
 					end)
 			)
@@ -183,7 +184,7 @@ function Transport.open(name: string, signature: string, timeout: number, receiv
 						if refs == nil then
 							receive(nil, data, false)
 						else
-							onRefs(nil, data, refs)
+							handleRefs(nil, data, refs)
 						end
 					end)
 			)
