@@ -8,11 +8,11 @@
 local Safety = {}
 
 export type Limits = {
-	read maxBytes: number,
-	read maxItems: number,
-	read maxStringBytes: number,
-	read maxDepth: number,
-	read exact: boolean,
+	read maxBytes: number, -- maximum encoded frame or payload size in bytes
+	read maxItems: number, -- maximum total elements across arrays, maps, and batches
+	read maxStringBytes: number, -- maximum byte length allowed for any string or buffer field
+	read maxDepth: number, -- maximum recursive nesting depth during decoding
+	read exact: boolean, -- require decoding to consume every byte with no trailing data
 }
 
 export type SafeCtx = {

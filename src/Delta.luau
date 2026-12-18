@@ -23,17 +23,17 @@ local checkBounds, checkItems, checkZeroPadding = Safety.checkBounds, Safety.che
 local enterDepth, leaveDepth = Safety.enterDepth, Safety.leaveDepth
 
 export type DeltaOptions = {
-	read epsilon: number?,
+	read epsilon: number?, -- optional numeric/vector tolerance below which values are treated as unchanged
 }
 
 export type DeltaCodec<T> = {
-	kind: "delta",
-	signature: string,
-	encode: (self: DeltaCodec<T>, base: T, cur: T, trusted: boolean?) -> buffer,
-	decode: (self: DeltaCodec<T>, base: T, data: buffer) -> (T, number),
-	decodeSafe: (self: DeltaCodec<T>, base: T, data: buffer, limits: Limits?) -> (T?, string?, number?),
-	writeDelta: (w: Writer, base: T, cur: T, checked: boolean) -> (),
-	applyDelta: (base: T, b: buffer, pos: number, ctx: SafeCtx?) -> (T, number),
+	kind: "delta", -- codec discriminator ("delta")
+	signature: string, -- canonical wire-compatibility signature for schema handshakes
+	encode: (self: DeltaCodec<T>, base: T, cur: T, trusted: boolean?) -> buffer, -- encode only changes from base to cur into a compact patch buffer
+	decode: (self: DeltaCodec<T>, base: T, data: buffer) -> (T, number), -- apply a trusted patch buffer onto base using copy-on-write sharing
+	decodeSafe: (self: DeltaCodec<T>, base: T, data: buffer, limits: Limits?) -> (T?, string?, number?), -- atomically validate and apply an untrusted patch buffer onto base
+	writeDelta: (w: Writer, base: T, cur: T, checked: boolean) -> (), -- low-level cursor writer used by AOT bindings
+	applyDelta: (base: T, b: buffer, pos: number, ctx: SafeCtx?) -> (T, number), -- low-level cursor reader used by AOT bindings
 }
 
 local function valuesEqual(a: any, b: any, eps: number): boolean

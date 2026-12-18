@@ -22,74 +22,74 @@ type CompiledBindings = Network.CompiledBindings
 local BATCH_OPCODE = 254
 
 export type ActorLike = {
-	SendMessage: (self: any, topic: string, ...any) -> (),
-	BindToMessageParallel: ((self: any, topic: string, fn: (...any) -> ()) -> any)?,
-	BindToMessage: ((self: any, topic: string, fn: (...any) -> ()) -> any)?,
-	GetAttribute: ((self: any, name: string) -> any)?,
-	SetAttribute: ((self: any, name: string, value: any) -> ())?,
-	GetAttributeChangedSignal: ((self: any, name: string) -> any)?,
-	Destroy: ((self: any) -> ())?,
+	SendMessage: (self: any, topic: string, ...any) -> (), -- dispatch a message to this Actor
+	BindToMessageParallel: ((self: any, topic: string, fn: (...any) -> ()) -> any)?, -- bind a parallel Luau message listener
+	BindToMessage: ((self: any, topic: string, fn: (...any) -> ()) -> any)?, -- bind a serial message listener fallback
+	GetAttribute: ((self: any, name: string) -> any)?, -- read an Actor attribute (such as Ready)
+	SetAttribute: ((self: any, name: string, value: any) -> ())?, -- write an Actor attribute
+	GetAttributeChangedSignal: ((self: any, name: string) -> any)?, -- observe changes to an Actor attribute
+	Destroy: ((self: any) -> ())?, -- destroy this Actor during pool teardown
 }
 
 export type TemplatePoolSpec = {
-	read template: Instance,
-	read count: number,
-	read parent: Instance,
-	read namePrefix: string?,
-	read readyTimeout: number?,
+	read template: Instance, -- Actor template cloned once per worker shard
+	read count: number, -- number of worker Actors to spawn
+	read parent: Instance, -- parent container receiving the cloned Actors
+	read namePrefix: string?, -- optional name prefix for spawned Actors
+	read readyTimeout: number?, -- seconds to wait for workers to set the Ready attribute
 }
 
 export type ActorPoolSpec = { ActorLike } | TemplatePoolSpec
 
 export type ActorPool = {
-	read count: number,
-	read actors: { ActorLike },
-	read shardFor: (key: any) -> number,
-	read forwardRaw: (shardKey: any, player: any?, raw: buffer, unreliable: boolean) -> (),
-	read dispatchFanout: (worldBuf: buffer, playersByShard: { { any } }?, extra: any?) -> (),
-	read removePlayer: (key: any) -> (),
-	read destroy: () -> (),
+	read count: number, -- total worker Actors in the pool
+	read actors: { ActorLike }, -- ordered array of pool Actors
+	read shardFor: (key: any) -> number, -- map a Player, UserId, or key to a deterministic 1-based shard index
+	read forwardRaw: (shardKey: any, player: any?, raw: buffer, unreliable: boolean) -> (), -- forward an inbound raw buffer to the shard Actor for shardKey
+	read dispatchFanout: (worldBuf: buffer, playersByShard: { { any } }?, extra: any?) -> (), -- dispatch a world snapshot buffer across all shard Actors
+	read removePlayer: (key: any) -> (), -- notify the shard Actor to clean up per-player worker state
+	read destroy: () -> (), -- tear down pool state and destroy template-spawned Actors
 }
 
 export type OutboxHandle = {
-	read name: string,
-	read workerCount: number,
-	read push: (workerIndex: number, peerKey: any, frameBuf: buffer, unreliable: boolean?) -> (),
-	read drain: (fn: (peerKey: any, frameBuf: buffer, unreliable: boolean) -> ()) -> number,
-	read clear: () -> (),
-	read destroy: () -> (),
+	read name: string, -- SharedTable registry key for this outbox
+	read workerCount: number, -- number of per-worker shards in the outbox
+	read push: (workerIndex: number, peerKey: any, frameBuf: buffer, unreliable: boolean?) -> (), -- enqueue a pre-framed buffer from workerIndex (pass a number/string peerKey or nil for broadcast)
+	read drain: (fn: (peerKey: any, frameBuf: buffer, unreliable: boolean) -> ()) -> number, -- drain all queued frames on the main thread and return the count drained
+	read clear: () -> (), -- discard all pending frames across every worker shard
+	read destroy: () -> (), -- clear and unregister the SharedTable outbox
 }
 
 export type WorkerContext = {
-	read workerIndex: number,
-	read frames: { [string]: any },
-	read state: { [any]: any },
-	read emit: (peerKey: any, frameBuf: buffer, unreliable: boolean?) -> (),
+	read workerIndex: number, -- 1-based shard index assigned to this worker Actor
+	read frames: { [string]: any }, -- per-channel FrameChannelCodec table matching the schema
+	read state: { [any]: any }, -- mutable per-worker state table persisted across messages
+	read emit: (peerKey: any, frameBuf: buffer, unreliable: boolean?) -> (), -- push a framed outbound buffer into the attached outbox
 }
 
 export type AttachWorkerOptions = {
-	read name: string?,
-	read actor: ActorLike?,
-	read workerIndex: number?,
-	read isServer: boolean?,
-	read compiled: CompiledBindings?,
-	read validate: boolean?,
-	read outbox: OutboxHandle?,
-	read on: { [string]: (...any) -> () }?,
-	read onBatch: { [string]: (...any) -> () }?,
-	read fanout: ((ctx: WorkerContext, worldBuf: buffer, players: { any }?, extra: any?) -> ())?,
-	read onRemove: ((ctx: WorkerContext, key: any) -> ())?,
+	read name: string?, -- pool name matching Ion.createPool (default "Default")
+	read actor: ActorLike?, -- explicit Actor override (defaults to script:GetActor())
+	read workerIndex: number?, -- explicit 1-based shard index override
+	read isServer: boolean?, -- true for server workers (runs atomic decodeSafe), false for client workers
+	read compiled: CompiledBindings?, -- optional AOT bindings matching the schema
+	read validate: boolean?, -- validate outbound worker frames before encoding
+	read outbox: OutboxHandle?, -- optional OutboxHandle populated by ctx.emit
+	read on: { [string]: (...any) -> () }?, -- map of channel names to per-message worker callbacks
+	read onBatch: { [string]: (...any) -> () }?, -- map of channel names to batch worker callbacks
+	read fanout: ((ctx: WorkerContext, worldBuf: buffer, players: { any }?, extra: any?) -> ())?, -- parallel fanout callback invoked by pool.dispatchFanout
+	read onRemove: ((ctx: WorkerContext, key: any) -> ())?, -- cleanup callback invoked by pool.removePlayer
 }
 
 export type FrameChannelCodec = {
-	read id: number,
-	read headerBytes: number,
-	read unreliable: boolean,
-	read parallel: boolean,
-	read encode: (...any) -> buffer,
-	read encodeMany: (items: { any }) -> buffer,
-	read decode: (data: buffer, offset: number?) -> ...any,
-	read decodeSafe: (data: buffer, limits: Limits?, offset: number?) -> (any, string?),
+	read id: number, -- assigned wire channel ID
+	read headerBytes: number, -- channel header width in bytes (1 or 3)
+	read unreliable: boolean, -- whether the channel targets UnreliableRemoteEvent
+	read parallel: boolean, -- whether the channel targets dedicated parallel remotes
+	read encode: (...any) -> buffer, -- encode one framed message buffer ready for net.sendRaw
+	read encodeMany: (items: { any }) -> buffer, -- encode a single-codec Wire v0.2 batch frame (opcode 254)
+	read decode: (data: buffer, offset: number?) -> ...any, -- decode a trusted framed channel payload
+	read decodeSafe: (data: buffer, limits: Limits?, offset: number?) -> (any, string?), -- atomically validate and decode an untrusted framed channel payload
 }
 
 local TOPIC_INBOUND_PREFIX = "Ion:ParIn:"

@@ -32,14 +32,14 @@ local makeVec3 = Cursor.makeVec3
 local F32_MAX = 3.4028234663852886e38
 
 export type SoARowOptions = {
-	read max: number?,
-	read delta: (boolean | { string })?,
+	read max: number?, -- maximum number of rows permitted (infers u8/u16/varint length prefix)
+	read delta: (boolean | { string })?, -- enable zigzag-delta coding on all or selected integer columns
 }
 
 export type SoAOptions = {
-	read max: number?,
-	read mode: ("rows" | "columns")?,
-	read delta: (boolean | { string })?,
+	read max: number?, -- maximum number of rows permitted (infers u8/u16/varint length prefix)
+	read mode: ("rows" | "columns")?, -- decode output shape: array of row structs or per-field column arrays
+	read delta: (boolean | { string })?, -- enable zigzag-delta coding on all or selected integer columns
 }
 
 local function sfailSoA(ctx: SafeCtx, msg: string): (any, number, number)

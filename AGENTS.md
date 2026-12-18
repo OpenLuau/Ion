@@ -1,6 +1,6 @@
 # Working with Ion
 
-Ion is a Roblox and Luau networking library. Start with the [quick start](README.md#quick-start) and the [API reference](docs/API.md). For runtime or tooling work, jump to [Changing Ion](#changing-ion). Run all commands from the repository root.
+Ion is a Roblox and Luau networking library. Start with the [getting started guide](https://openluau.org/ion/guide/getting-started) and the [API reference](https://openluau.org/ion/api/Ion) (authored in `luaudocs.toml` and `.luaudocs/`). For runtime or tooling work, jump to [Changing Ion](#changing-ion). Run all commands from the repository root.
 
 ## Evaluate and install
 
@@ -49,7 +49,7 @@ return Ion.net("Inventory", schema, {
 })
 ```
 
-Compile with `lune run tools/ion compile path/to/Schema.luau`. Omit `{ compiled = ... }` to run pure-Luau Ion v0.2 with zero build step. Both paths produce bit-for-bit identical wire bytes. See [docs/cli.md](docs/cli.md) for CLI flags and CI checks.
+Compile with `lune run tools/ion compile path/to/Schema.luau`. Omit `{ compiled = ... }` to run pure-Luau Ion v0.2 with zero build step. Both paths produce bit-for-bit identical wire bytes. See `.luaudocs/guide/aot-cli.md` (published at `https://openluau.org/ion/guide/aot-cli`) for CLI flags and CI checks.
 
 ## Choosing a delivery and compression path
 

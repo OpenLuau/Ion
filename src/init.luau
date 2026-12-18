@@ -1,9 +1,13 @@
 --!strict
 --!optimize 2
 
--- Ion v0.2: Minimalistic, ultra-fast compressed networking for Roblox & Luau.
--- One flat module, zero external build tools required, strict direction-typed channels,
--- automatic bit-header hoisting, columnar SoA, CoW delta, and optional wire-identical AOT.
+--[[
+Compressed, type-safe networking and binary serialization for Roblox and Luau.
+
+All codecs, combinators, compression layers, and network constructors live on
+this flat root module with dot-call functions. Requiring `Ion` creates no
+remotes and starts no Heartbeat loops until you call [Ion.net].
+]]
 
 local Codecs = require("@self/Codecs")
 local Delta = require("@self/Delta")
@@ -12,78 +16,103 @@ local Parallel = require("@self/Parallel")
 local Safety = require("@self/Safety")
 local SoA = require("@self/SoA")
 
+--- Hostile-input validation budgets passed to [Ion.decodeSafe] and [Ion.decodeEachSafe].
 export type Limits = Safety.Limits
+--- Per-channel delivery overrides passed as the trailing argument to [Ion.toServer] or [Ion.toClient].
 export type ChannelSettings = Network.ChannelSettings
+--- Network configuration table passed to [Ion.net].
 export type NetOptions = Network.NetOptions
+--- Wire-identical AOT compiled bindings module produced by `lune run tools/ion compile`.
 export type CompiledBindings = Network.CompiledBindings
+--- Per-channel traffic counters returned by `net.stats()` on a [Controller] when `{ stats = true }` is enabled.
 export type EventStats = Network.EventStats
+--- Full Structure-of-Arrays configuration options (including explicit row or column output mode).
 export type SoAOptions = SoA.SoAOptions
+--- Configuration options accepted by [Ion.soa] and [Ion.soaColumns].
 export type SoARowOptions = SoA.SoARowOptions
+--- Configuration options accepted by [Ion.delta].
 export type DeltaOptions = Delta.DeltaOptions
+--- Copy-on-write diff and patch codec returned by [Ion.delta] and [Ion.bindDelta].
 export type DeltaCodec<T> = Delta.DeltaCodec<T>
+--- Actor interface accepted by [Ion.createPool] and [Ion.attachWorker].
 export type ActorLike = Parallel.ActorLike
+--- Worker pool specification passed to [Ion.createPool]: either an existing array of Actors or a template descriptor.
 export type ActorPoolSpec = Parallel.ActorPoolSpec
+--- Managed parallel Actor shard pool returned by [Ion.createPool].
 export type ActorPool = Parallel.ActorPool
+--- Per-worker sharded `SharedTable` frame outbox returned by [Ion.createOutbox].
 export type OutboxHandle = Parallel.OutboxHandle
+--- Context object passed into parallel worker callbacks registered with [Ion.attachWorker].
 export type WorkerContext = Parallel.WorkerContext
+--- Configuration table passed to [Ion.attachWorker].
 export type AttachWorkerOptions = Parallel.AttachWorkerOptions
+--- Stateless per-channel wire encoder and decoder returned by [Ion.frameCodec].
 export type FrameChannelCodec = Parallel.FrameChannelCodec
 
+--- Listener handle returned by channel registration functions (`on`, `onAsync`, `onBatch`, `onView`, `handle`).
 export type Connection = {
-	Disconnect: () -> (),
+	Disconnect: () -> (), -- disconnects the listener from its channel
 }
 
+--- Typed binary wire codec describing values of Luau type `T`.
 export type Codec<T> = {
-	read _type: T,
-	read kind: string,
-	read signature: string,
-	read fixedSize: number?,
+	read _type: T, -- phantom Luau type marker used by Ion.Infer
+	read kind: string, -- codec kind identifier (such as "u16", "struct", "soa")
+	read signature: string, -- canonical wire-compatibility signature used in schema handshakes
+	read fixedSize: number?, -- fixed wire width in bytes, or nil for variable-length codecs
 }
 
+--- Typed client-to-server event channel created by [Ion.toServer].
 export type ServerChannel<T...> = {
-	send: (T...) -> (),
-	on: (fn: (player: Player, T...) -> ()) -> Connection,
-	onAsync: (fn: (player: Player, T...) -> ()) -> Connection,
+	send: (T...) -> (), -- queue a payload from the client to the server
+	on: (fn: (player: Player, T...) -> ()) -> Connection, -- subscribe an inline non-yielding server handler
+	onAsync: (fn: (player: Player, T...) -> ()) -> Connection, -- subscribe a yielding server handler on a pooled coroutine
 }
 
+--- Typed server-to-client event channel created by [Ion.toClient].
 export type ClientChannel<T...> = {
-	send: (player: Player, T...) -> (),
-	broadcast: (T...) -> (),
-	sendList: (players: { Player }, T...) -> (),
-	sendExcept: (excluded: Player, T...) -> (),
-	on: (fn: (T...) -> ()) -> Connection,
-	onAsync: (fn: (T...) -> ()) -> Connection,
+	send: (player: Player, T...) -> (), -- queue a payload to one player
+	broadcast: (T...) -> (), -- queue a payload to every connected player
+	sendList: (players: { Player }, T...) -> (), -- queue a payload to an explicit list of players
+	sendExcept: (excluded: Player, T...) -> (), -- queue a payload to every connected player except excluded
+	on: (fn: (T...) -> ()) -> Connection, -- subscribe an inline non-yielding client handler
+	onAsync: (fn: (T...) -> ()) -> Connection, -- subscribe a yielding client handler on a pooled coroutine
 }
 
+--- Typed reliable client-to-server request/response channel created by [Ion.rpc].
 export type RpcChannel<Req, Res> = {
-	call: (request: Req, timeout: number?) -> Res,
-	handle: (fn: (player: Player, request: Req) -> Res) -> Connection,
+	call: (request: Req, timeout: number?) -> Res, -- yield on the client until the server responds or timeout expires
+	handle: (fn: (player: Player, request: Req) -> Res) -> Connection, -- register the server handler returning a response
 }
 
+--- Schema descriptor returned by [Ion.toServer] and consumed by [Ion.net].
 export type ServerSpec<T...> = {
-	read _kind: "event",
-	read _channel: ServerChannel<T...>,
+	read _kind: "event", -- descriptor kind
+	read _channel: ServerChannel<T...>, -- inferred channel interface
 }
 
+--- Schema descriptor returned by [Ion.toClient] and consumed by [Ion.net].
 export type ClientSpec<T...> = {
-	read _kind: "event",
-	read _channel: ClientChannel<T...>,
+	read _kind: "event", -- descriptor kind
+	read _channel: ClientChannel<T...>, -- inferred channel interface
 }
 
+--- Schema descriptor returned by [Ion.rpc] and consumed by [Ion.net].
 export type RpcSpec<Req, Res> = {
-	read _kind: "rpc",
-	read _channel: RpcChannel<Req, Res>,
+	read _kind: "rpc", -- descriptor kind
+	read _channel: RpcChannel<Req, Res>, -- inferred RPC interface
 }
 
+--- Network lifecycle and low-level frame controller mixed into the table returned by [Ion.net].
 export type Controller = {
-	flush: () -> (),
-	sendRaw: (player: Player?, raw: buffer, unreliable: boolean?, parallel: boolean?) -> (),
-	broadcastRaw: (raw: buffer, unreliable: boolean?, parallel: boolean?) -> (),
-	stats: () -> { [string]: EventStats },
-	destroy: () -> (),
+	flush: () -> (), -- immediately flush all queued reliable and unreliable peer buffers
+	sendRaw: (player: Player?, raw: buffer, unreliable: boolean?, parallel: boolean?) -> (), -- send a pre-framed buffer produced by Ion.frameCodec
+	broadcastRaw: (raw: buffer, unreliable: boolean?, parallel: boolean?) -> (), -- broadcast a pre-framed buffer to all connected players
+	stats: () -> { [string]: EventStats }, -- return per-channel message and byte counters when stats = true
+	destroy: () -> (), -- disconnect remotes, cancel pending RPCs, and reject further sends
 }
 
--- Luau New Solver type functions: extract value types from Codec<T> and map channel specs.
+--- Luau New Solver type function that extracts the Luau value type `T` from any `Codec<T>`.
 export type function Infer(codec: type): type
 	if codec:is("table") then
 		local t = codec:readproperty(types.singleton("_type"))
@@ -94,6 +123,7 @@ export type function Infer(codec: type): type
 	return types.any
 end
 
+--- Luau New Solver type function that maps a table of field codecs into its inferred struct table type.
 export type function InferStruct(fields: type): type
 	if not fields:is("table") then
 		error("Ion.struct expects a table of field codecs")
@@ -107,6 +137,7 @@ export type function InferStruct(fields: type): type
 	return out
 end
 
+--- Luau New Solver type function that extracts the strict string-literal union type from an [Ion.enum] descriptor.
 export type function InferEnum(spec: type): type
 	if spec:is("table") then
 		local acc: type? = nil
@@ -120,6 +151,7 @@ export type function InferEnum(spec: type): type
 	return types.string
 end
 
+--- Luau New Solver type function that maps a struct codec into its column-major table type `{ field: { T } }` for [Ion.soaColumns].
 export type function InferSoAColumns(codec: type): type
 	if codec:is("table") then
 		local row = codec:readproperty(types.singleton("_type"))
@@ -135,6 +167,7 @@ export type function InferSoAColumns(codec: type): type
 	return types.any
 end
 
+--- Luau New Solver type function that maps a channel schema table passed to [Ion.net] into typed channel handles.
 export type function Channels(schema: type): type
 	if not schema:is("table") then
 		error("Ion.net expects a channel schema table")
@@ -464,64 +497,232 @@ end
 
 local Ion = {
 	-- Limits & standalone codec API
+
+	--[[
+	Default validation limit presets (`NET` for 64 KiB reliable frames and
+	`UNRELIABLE` for 960 B unreliable packets). Pass either preset or a custom
+	[Limits] table to [Ion.decodeSafe] and [Ion.decodeEachSafe].
+	]]
 	LIMITS = Safety.LIMITS,
+
+	--[[
+	Encodes `value` using `codec` into an exact-sized `buffer`.
+
+	Validates types and bounds by default; pass `trusted = true` to skip
+	outbound validation on trusted hot paths.
+	]]
 	encode = Codecs.encode :: <C>(codec: C, value: Infer<C>, trusted: boolean?) -> buffer,
+
+	--[[
+	Fast trusted decoder starting at byte `offset` (default `0`).
+
+	Returns the decoded value and the next unread byte offset. Use
+	[Ion.decodeSafe] for untrusted input.
+	]]
 	decode = Codecs.decode :: <C>(codec: C, data: buffer, offset: number?) -> (Infer<C>, number),
+
+	--[[
+	Hostile-input decoder enforcing bounds, canonical varints, zero padding
+	bits, finite floats, and `limits` (`Ion.LIMITS.NET` by default).
+
+	Returns `(value, nil, nextOffset)` on success or `(nil, err)` on failure
+	without throwing.
+	]]
 	decodeSafe = Codecs.decodeSafe :: <C>(codec: C, data: buffer, limits: Limits?, offset: number?) -> (Infer<C>?, string?, number?),
+
+	--[[
+	Zero-row-allocation streaming decoder for [Ion.array], [Ion.keyedArray],
+	and [Ion.soa] codecs. Invokes `fn(index, view)` with a reused view table
+	and returns `(count, nextOffset)`.
+	]]
 	decodeEach = Codecs.decodeEach :: <C>(codec: C, data: buffer, fn: (number, any) -> (), offset: number?) -> (number, number),
+
+	--[[
+	Atomic hostile-input streaming decoder. Validates the entire payload
+	(including `exact` trailing-byte checks) before invoking `fn` so malformed
+	input leaks zero callbacks. Returns `(count, nil, nextOffset)` or `(nil, err)`.
+	]]
 	decodeEachSafe = Codecs.decodeEachSafe :: <C>(codec: C, data: buffer, fn: (number, any) -> (), limits: Limits?, offset: number?) -> (number?, string?, number?),
+
+	--[[
+	Binds a runtime [DeltaCodec] from [Ion.delta] to its wire-identical AOT
+	compiled diff/patch entry in `compiled` when present, falling back cleanly
+	to the runtime codec otherwise.
+	]]
 	bindDelta = Delta.bind,
 
 	-- Primitives
+
+	--- Unsigned 8-bit integer codec (1 byte, `0..255`).
 	u8 = Codecs.u8 :: Codec<number>,
+	--- Unsigned 16-bit little-endian integer codec (2 bytes, `0..65535`).
 	u16 = Codecs.u16 :: Codec<number>,
+	--- Unsigned 32-bit little-endian integer codec (4 bytes, `0..4294967295`).
 	u32 = Codecs.u32 :: Codec<number>,
+	--- Signed 8-bit integer codec (1 byte, `-128..127`).
 	i8 = Codecs.i8 :: Codec<number>,
+	--- Signed 16-bit little-endian integer codec (2 bytes, `-32768..32767`).
 	i16 = Codecs.i16 :: Codec<number>,
+	--- Signed 32-bit little-endian integer codec (4 bytes, `-2147483648..2147483647`).
 	i32 = Codecs.i32 :: Codec<number>,
+	--- IEEE-754 binary16 half-precision float codec (2 bytes). [Ion.decodeSafe] rejects `NaN` and `Inf`.
 	f16 = Codecs.f16 :: Codec<number>,
+	--- IEEE-754 binary32 single-precision float codec (4 bytes). [Ion.decodeSafe] rejects `NaN` and `Inf`.
 	f32 = Codecs.f32 :: Codec<number>,
+	--- IEEE-754 binary64 double-precision float codec (8 bytes). [Ion.decodeSafe] rejects `NaN` and `Inf`.
 	f64 = Codecs.f64 :: Codec<number>,
+	--- Boolean codec (1 bit when hoisted inside [Ion.struct] or bitpacked in `Ion.array(Ion.bool)`; 1 byte standalone).
 	bool = Codecs.bool :: Codec<boolean>,
+	--- Canonical unsigned LEB128 varint codec (1 to 8 bytes, up to 53-bit safe integers).
 	varint = Codecs.varint :: Codec<number>,
+	--- Canonical zigzag-encoded signed varint codec (1 to 8 bytes, efficient for small signed deltas).
 	zigzag = Codecs.zigzag :: Codec<number>,
+	--- Unsigned bitfield codec (`width` in `1..16` bits), automatically hoisted into struct bit-headers.
 	bits = Codecs.bits :: (width: number) -> Codec<number>,
+	--- Bounded quantized numeric range codec packing `[lo, hi]` with optional `step` into the minimum bit width.
 	range = Codecs.range :: (lo: number, hi: number, step: number?) -> Codec<number>,
+	--- Strict string-literal enum codec (`{ Key = true, ... }`) inferred by [InferEnum] and hoisted into struct headers when `<= 16` bits.
 	enum = Codecs.enum :: <E>(spec: E) -> Codec<InferEnum<E>>,
+	--- Length-prefixed UTF-8/byte string codec. Length prefix scales from `maxBytes` (`<= 255` uses `u8`, `<= 65535` uses `u16`, else `varint`).
 	str = Codecs.str :: (maxBytes: number?) -> Codec<string>,
+	--- Length-prefixed raw `buffer` codec with inferred length prefix from `maxBytes`.
 	bytes = Codecs.bytes :: (maxBytes: number?) -> Codec<buffer>,
 
 	-- Roblox & domain compression codecs
+
+	--- Full-precision [Vector2] codec (8 bytes, 2x `f32`).
 	vec2 = Codecs.vec2 :: Codec<Vector2>,
+	--- Full-precision [Vector3] codec (12 bytes, 3x `f32`). Uses native vector buffer operations when available.
 	vec3 = Codecs.vec3 :: Codec<Vector3>,
+	--- Half-precision [Vector3] codec (6 bytes, 3x `f16`) suited for velocities and local offsets.
 	vec3f16 = Codecs.vec3f16 :: Codec<Vector3>,
+	--[[
+	Fixed-point quantized [Vector3] codec.
+
+	Packs 3x `i16` into 6 bytes by default (`[-32768, 32767] * step` per axis),
+	or 11-bit X, 10-bit Y, and 11-bit Z signed offsets into 4 bytes when
+	`packed = true`.
+	]]
 	vec3Q = Codecs.vec3Q :: (step: number, packed: boolean?) -> Codec<Vector3>,
+	--- 8-bit sRGB [Color3] codec (3 bytes).
 	color3 = Codecs.color3 :: Codec<Color3>,
+	--- 32-bit smallest-three unit quaternion rotation codec (4 bytes, decoded as a rotation-only [CFrame]).
 	rot32 = Codecs.rot32 :: Codec<CFrame>,
+	--- 48-bit smallest-three unit quaternion rotation codec (6 bytes, decoded as a rotation-only [CFrame]).
 	rot48 = Codecs.rot48 :: Codec<CFrame>,
+	--- Full-precision [CFrame] codec (18 bytes: 12-byte [Ion.vec3] position plus 6-byte [Ion.rot48] orientation).
 	cframe = Codecs.cframe :: Codec<CFrame>,
+	--- Composable quantized [CFrame] codec combining a position codec with an optional rotation codec (defaults to [Ion.rot32]).
 	cframeQ = Codecs.cframeQ :: (posCodec: Codec<Vector3>, rotCodec: Codec<CFrame>?) -> Codec<CFrame>,
 
 	-- Compositional combinators & high-level compression
+
+	--- Optional value combinator. Inside [Ion.struct], its 1-bit presence flag is hoisted into the leading bit-header.
 	opt = Codecs.opt :: <C>(inner: C) -> Codec<Infer<C>?>,
+	--- Discriminated union combinator keyed by `tagKey` (default `"tag"`).
 	tagged = Codecs.tagged :: (variants: { [string]: any }, tagKey: string?) -> Codec<any>,
+	--[[
+	Canonical bit-hoisted struct codec.
+
+	Deterministically orders fields into a leading bit-header (`bool`, `opt`
+	presence flags, `bits`, small `enum`), fixed-width fields, and dynamic
+	fields so runtime and AOT peers produce bit-identical wire bytes.
+	]]
 	struct = Codecs.struct :: <F>(fields: F) -> Codec<InferStruct<F>>,
+	--- Variable-length array codec with inferred length prefix (`maxCount`). Auto-bitpacks [Ion.bool] to 1 bit per element.
 	array = Codecs.array :: <C>(elem: C, maxCount: number?) -> Codec<{ Infer<C> }>,
+	--- Fixed-length array codec with zero length-prefix overhead (`count` elements exact).
 	fixedArray = Codecs.fixedArray :: <C>(elem: C, count: number) -> Codec<{ Infer<C> }>,
+	--- Key-value map codec with inferred entry-count prefix (`maxEntries`).
 	map = Codecs.map :: <K, V>(keyCodec: K, valCodec: V, maxEntries: number?) -> Codec<{ [Infer<K>]: Infer<V> }>,
+	--- Struct array codec indexed by a unique `keyField` for order-insensitive [Ion.delta] diffing.
 	keyedArray = Codecs.keyedArray :: <C>(keyField: string, elem: C, maxCount: number?) -> Codec<{ Infer<C> }>,
+	--[[
+	Columnar Structure-of-Arrays (SoA) codec returning an array of row structs.
+
+	Transposes struct fields into contiguous byte columns (with optional
+	zigzag-delta coding on monotonic integer columns) so Roblox Zstd
+	compression shrinks snapshots dramatically. Accepts either row arrays or
+	column tables on encode.
+	]]
 	soa = SoA.soa :: <C>(structCodec: C, opts: SoARowOptions?) -> Codec<{ Infer<C> }>,
+	--[[
+	Columnar SoA codec producing wire-identical bytes to [Ion.soa] while typing
+	both encode and decode as column-major tables (`{ field: { T } }`) suited
+	for ECS / Jecs storage.
+	]]
 	soaColumns = SoA.soaColumns :: <C>(structCodec: C, opts: SoARowOptions?) -> Codec<InferSoAColumns<C>>,
+	--[[
+	Copy-on-write delta codec wrapping [Ion.struct], [Ion.map], or
+	[Ion.keyedArray].
+
+	Unchanged fields and entries emit zero bytes, and receivers share unchanged
+	subtables with the baseline table while cloning only modified records.
+	]]
 	delta = Delta.delta :: <C>(codec: C, opts: DeltaOptions?) -> DeltaCodec<Infer<C>>,
 
 	-- Networking & optional Parallel Luau (Actors / SharedTable)
+
+	--[[
+	Declares a client-to-server event channel in an [Ion.net] schema.
+
+	Accepts 0 to 8 variadic codec arguments plus an optional trailing
+	[ChannelSettings] table (`unreliable`, `immediate`, `parallel`, `id`).
+	Single-codec channels also expose `sendMany` and `onBatch`.
+	]]
 	toServer = toServer,
+
+	--[[
+	Declares a server-to-client event channel in an [Ion.net] schema.
+
+	Accepts 0 to 8 variadic codec arguments plus an optional trailing
+	[ChannelSettings] table. Single-codec channels also expose `sendMany`,
+	`broadcastMany`, `onBatch`, and zero-row-alloc `onView`.
+	]]
 	toClient = toClient,
+
+	--[[
+	Declares a reliable client-to-server request/response RPC channel in an
+	[Ion.net] schema.
+	]]
 	rpc = rpc,
+
+	--[[
+	Creates or binds a shared network over two remotes (`RemoteEvent` plus
+	`UnreliableRemoteEvent`) from `schema`.
+
+	Returns a table combining [Controller] methods (`flush`, `sendRaw`,
+	`broadcastRaw`, `stats`, `destroy`) with typed channel handles inferred
+	from `schema`. Pass `{ compiled = Compiled }` in `options` to delegate to a
+	wire-identical AOT compiled module.
+	]]
 	net = net,
+
+	--[[
+	Builds stateless per-channel wire encoders and decoders ([FrameChannelCodec])
+	matching `schema` for off-main-thread encoding on worker Actors.
+	]]
 	frameCodec = Parallel.frameCodec,
+
+	--[[
+	Creates a per-worker sharded `SharedTable` outbox ([OutboxHandle]) so worker
+	Actors can push pre-framed buffers and the main thread can drain them into
+	`net.sendRaw()` on a [Controller].
+	]]
 	createOutbox = Parallel.createOutbox,
+
+	--[[
+	Wraps an existing `{ Actor }` array or spawns a template-based Actor pool
+	([ActorPool]) with deterministic sharding for optional Parallel Luau
+	fanout and `{ parallel = true }` channels.
+	]]
 	createPool = Parallel.createPool,
+
+	--[[
+	Binds a worker Actor script to inbound parallel channel messages and fanout
+	dispatches via `BindToMessageParallel`, running atomic `decodeSafe` on
+	server workers. Returns a [Connection] handle.
+	]]
 	attachWorker = Parallel.attachWorker,
 }
 

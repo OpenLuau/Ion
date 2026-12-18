@@ -27,7 +27,7 @@ Run `stylua .` to format Luau files according to [stylua.toml](stylua.toml).
 | --- | --- |
 | Codecs (`src/Codecs.luau`, `src/Cursor.luau`, `src/Plan.luau`, `src/Safety.luau`, `src/SoA.luau`, `src/Delta.luau`) | Verify exact limits, one-over limits, truncation, trailing bytes, non-zero padding bits, non-finite floats, and runtime vs AOT byte parity. |
 | Network runtime (`src/Network.luau`, `src/Transport.luau`, `src/Dispatch.luau`, `src/Parallel.luau`) | Verify atomic server frame rejection, rollback on outbound validation errors, recipient isolation (`send`, `broadcast`, `sendList`, `sendExcept`), stats counters, RPC timeouts, and `destroy()` cleanup. |
-| Public types (`src/init.luau`, `serializer/init.luau`) | Update [tests/TypeContracts.luau](tests/TypeContracts.luau), check New Solver inference, and keep [docs/API.md](docs/API.md) in sync. |
+| Public types (`src/init.luau`, `serializer/init.luau`) | Update [tests/TypeContracts.luau](tests/TypeContracts.luau), check New Solver inference, keep doc comments and `.luaudocs/` guides in sync, and run `npx --yes luaudocs@latest build --emit-only --strict`. |
 | AOT generator and CLI (`tools/generator.luau`, `tools/netGenerator.luau`, `tools/soaDeltaGen.luau`, `tools/ion.luau`) | Regenerate fixtures with `lune run tools/ion compile tests/fixtures/Schema.luau -o tests/fixtures/Compiled.luau`, inspect the diff, and run `lune run tools/check -- --require-types` plus `python3 tools/test_cli.py`. |
 | Benchmarks (`bench/`) | Run `python3 -m unittest discover -s tests` and `python3 bench/benchmark.py --verify`. |
 

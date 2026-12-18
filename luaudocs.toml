@@ -1,0 +1,102 @@
+title = "Ion"
+description = "Type-safe binary networking for Roblox and Luau."
+
+[source]
+entries = ["src"]
+include = ["src/init.luau"]
+
+[repo]
+url = "https://github.com/OpenLuau/Ion"
+branch = "main"
+
+[site]
+siteTitle = false
+accent = "#0088FF"
+heroGradient = { light = ["#3355FF", "#0088FF"], dark = ["#55CCFF", "#3355FF"] }
+logo = { light = "/logo-light.svg", dark = "/logo-dark.svg" }
+favicon = "/favicon.svg"
+ogImage = "/og.png"
+footer = { message = "Released under the MIT License. Not affiliated with or endorsed by Roblox.", copyright = "OpenLuau" }
+
+[[site.nav]]
+text = "Guide"
+link = "/guide/getting-started"
+activeMatch = "^/guide/(?!benchmarks)"
+
+[[site.nav]]
+text = "API"
+link = "/api/"
+activeMatch = "^/api/"
+
+[[site.nav]]
+text = "Benchmarks"
+link = "/guide/benchmarks"
+activeMatch = "^/guide/benchmarks"
+
+[[site.nav]]
+text = "Tools"
+items = [
+	{ text = "Benchmarks Explorer", link = "https://openluau.org/ion/tools/benchmarks/" },
+	{ text = "Frame Inspector", link = "https://openluau.org/ion/tools/inspector/" },
+]
+
+[[site.nav]]
+text = "OpenLuau"
+link = "https://openluau.org"
+
+[[site.head]]
+tag = "script"
+content = """
+(() => {
+	const ORIGIN = "https://openluau.org";
+	const fix = (a) => {
+		const raw = a.getAttribute("href");
+		if (!raw || !raw.startsWith(ORIGIN)) return;
+		const path = raw.slice(ORIGIN.length) || "/";
+		if (a.getAttribute("href") !== path) a.setAttribute("href", path);
+		if (a.getAttribute("target") !== "_self") a.setAttribute("target", "_self");
+		if (a.hasAttribute("rel")) a.removeAttribute("rel");
+		a.classList.remove("vp-external-link-icon");
+	};
+	const scan = (root) => {
+		if (!root || root.nodeType !== 1 && root.nodeType !== 9) return;
+		if (root.nodeType === 1 && root.matches('a[href^="https://openluau.org"]')) fix(root);
+		for (const a of root.querySelectorAll('a[href^="https://openluau.org"]')) fix(a);
+	};
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", () => scan(document), { once: true });
+	} else {
+		scan(document);
+	}
+	new MutationObserver((muts) => {
+		for (const m of muts) {
+			if (m.type === "attributes" && m.target && m.target.nodeType === 1) {
+				fix(m.target);
+			} else {
+				for (const n of m.addedNodes) scan(n);
+			}
+		}
+	}).observe(document.documentElement, {
+		childList: true,
+		subtree: true,
+		attributes: true,
+		attributeFilter: ["href", "target"],
+	});
+	document.addEventListener("click", (e) => {
+		if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		const a = e.target && e.target.closest ? e.target.closest('a[href^="https://openluau.org"]') : null;
+		if (!a) return;
+		e.preventDefault();
+		window.location.assign(a.getAttribute("href").slice(ORIGIN.length) || "/");
+	}, true);
+})();
+"""
+
+[api]
+includePrivate = false
+linkRobloxTypes = true
+reportUndocumented = true
+
+[docs]
+url = "https://openluau.org/ion"
+model = true

@@ -131,3 +131,8 @@ jobs:
           git push --force origin "$commit:refs/heads/assets"
 
           echo "Published charts and JSON data to assets ($commit)."
+          if [ -n "${PAGES_DEPLOY_HOOK_URL:-}" ]; then
+            curl --fail-with-body -sS -X POST "$PAGES_DEPLOY_HOOK_URL" || true
+          fi
+        env:
+          PAGES_DEPLOY_HOOK_URL: ${{ secrets.PAGES_DEPLOY_HOOK_URL }}

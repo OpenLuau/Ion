@@ -1,0 +1,36 @@
+name: Deploy Docs
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - src/**
+      - luaudocs.toml
+      - .luaudocs/**
+      - README.md
+      - BENCHMARKS.md
+      - .github/workflows/deploy-docs.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-docs
+  cancel-in-progress: false
+
+jobs:
+  trigger-pages:
+    name: Trigger openluau.org rebuild
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Cloudflare Pages deploy hook
+        env:
+          HOOK_URL: ${{ secrets.PAGES_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK_URL" ]; then
+            echo "::notice::PAGES_DEPLOY_HOOK_URL secret is not configured yet; skipping rebuild trigger."
+            exit 0
+          fi
+          curl --fail-with-body -sS -X POST "$HOOK_URL"
