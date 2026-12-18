@@ -1,0 +1,230 @@
+{
+  "meta": {
+    "runtime": "luau",
+    "flag": "--codegen -O2",
+    "luauVersion": "0.750.0",
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "passes": 3,
+    "aaNoise": null,
+    "manifests": {
+      "blink": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": false,
+          "maxFrameBytes": 65536,
+          "quantized": false,
+          "rpc": true,
+          "soa": false,
+          "unreliable": true
+        },
+        "compiled": true,
+        "name": "blink",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "unchecked-write/checked-read",
+        "version": "0.18.9"
+      },
+      "bytenet": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": false,
+          "maxFrameBytes": 65536,
+          "quantized": false,
+          "rpc": false,
+          "soa": false,
+          "unreliable": true
+        },
+        "compiled": false,
+        "name": "bytenet",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "runtime-codec",
+        "version": "0.4.3"
+      },
+      "ion": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": true,
+          "maxFrameBytes": 65536,
+          "quantized": true,
+          "rpc": true,
+          "soa": true,
+          "unreliable": true
+        },
+        "compiled": false,
+        "name": "ion",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "server-inbound-atomic",
+        "version": "0.2.0-runtime"
+      },
+      "ion_compiled": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": true,
+          "maxFrameBytes": 65536,
+          "quantized": true,
+          "rpc": true,
+          "soa": true,
+          "unreliable": true
+        },
+        "compiled": true,
+        "name": "ion_compiled",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "server-inbound-atomic",
+        "version": "0.2.0-aot"
+      },
+      "ion_v1": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": false,
+          "maxFrameBytes": 65536,
+          "quantized": true,
+          "rpc": true,
+          "soa": false,
+          "unreliable": true
+        },
+        "compiled": true,
+        "name": "ion_v1",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "checked",
+        "version": "0.1.0"
+      },
+      "packet": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": false,
+          "maxFrameBytes": 8000,
+          "quantized": false,
+          "rpc": true,
+          "soa": false,
+          "unreliable": false
+        },
+        "compiled": false,
+        "name": "packet",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "runtime-codec+8KB-cap",
+        "version": "1.0.0"
+      },
+      "raw_buffer": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": true,
+          "maxFrameBytes": 65536,
+          "quantized": true,
+          "rpc": true,
+          "soa": false,
+          "unreliable": true
+        },
+        "compiled": true,
+        "name": "raw_buffer",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "bounds+finite",
+        "version": "baseline"
+      },
+      "zap": {
+        "capabilities": {
+          "broadcast": true,
+          "delta": false,
+          "maxFrameBytes": 65536,
+          "quantized": false,
+          "rpc": true,
+          "soa": false,
+          "unreliable": true
+        },
+        "compiled": true,
+        "name": "zap",
+        "ownership": "independent",
+        "trackA": true,
+        "trackB": true,
+        "validation": "unchecked-write/checked-read",
+        "version": "0.6.29"
+      }
+    }
+  },
+  "adapters": {
+    "blink": {
+      "status": "ok",
+      "churnKB": 2003,
+      "liveKB": 1776,
+      "retainedKB": 1,
+      "steadyKB": 0,
+      "collectMedianUs": 211.19900009125558,
+      "liveMedianUs": 237.42700000184414
+    },
+    "bytenet": {
+      "status": "ok",
+      "churnKB": 1844,
+      "liveKB": 987,
+      "retainedKB": 0,
+      "steadyKB": 0.1,
+      "collectMedianUs": 87.67400004217052,
+      "liveMedianUs": 138.61800005088298
+    },
+    "ion": {
+      "status": "ok",
+      "churnKB": 1454,
+      "liveKB": 1345,
+      "retainedKB": 0,
+      "steadyKB": 0.1,
+      "collectMedianUs": 207.8499999242922,
+      "liveMedianUs": 260.2350000415754
+    },
+    "ion_compiled": {
+      "status": "ok",
+      "churnKB": 1468,
+      "liveKB": 502,
+      "retainedKB": 837,
+      "steadyKB": 0,
+      "collectMedianUs": 283.6280000337865,
+      "liveMedianUs": 268.40999998967163
+    },
+    "ion_v1": {
+      "status": "ok",
+      "churnKB": 1516,
+      "liveKB": 2031,
+      "retainedKB": 1,
+      "steadyKB": 0.1,
+      "collectMedianUs": 136.92599998194055,
+      "liveMedianUs": 372.92900003649265
+    },
+    "packet": {
+      "status": "ok",
+      "churnKB": 1870,
+      "liveKB": 1319,
+      "retainedKB": 2,
+      "steadyKB": 0,
+      "collectMedianUs": 118.37800002467702,
+      "liveMedianUs": 220.75600008975016
+    },
+    "raw_buffer": {
+      "status": "ok",
+      "churnKB": 1361,
+      "liveKB": 361,
+      "retainedKB": 0,
+      "steadyKB": 0,
+      "collectMedianUs": 45.4960000979554,
+      "liveMedianUs": 32.137999937731365
+    },
+    "zap": {
+      "status": "ok",
+      "churnKB": 2105,
+      "liveKB": 713,
+      "retainedKB": 1,
+      "steadyKB": 0,
+      "collectMedianUs": 200.14599999740312,
+      "liveMedianUs": 174.68000010012474
+    }
+  }
+}
