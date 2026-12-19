@@ -554,9 +554,16 @@ local function flushCursor(state: NetState, peer: any?, w: Writer, unreliable: b
 	local refs = w.refs
 	if refs ~= nil and w.refCount ~= 0 then
 		local sendRefs = state.bridge.sendRefs :: (any?, buffer, { any }) -> ()
+		w.refs = nil
 		w.refCount = 0
-		sendRefs(peer, out, refs)
+		local ok, err = pcall(sendRefs, peer, out, refs)
 		table.clear(refs)
+		if w.refs == nil then
+			w.refs = refs
+		end
+		if not ok then
+			error(err, 0)
+		end
 		return
 	end
 	state.bridge.send(peer, out, unreliable)
@@ -757,36 +764,60 @@ local function enqueueRefs(state: NetState, entry: ChannelEntry, targetPeer: any
 		end
 	end
 
-	local refs = w.refs
-	if refs == nil then
-		refs = {}
-		w.refs = refs
-		w.refCount = 0
-	end
-	local list = refs :: { any }
-	local prevRefs = w.refCount :: number
-	local prev = w.committed
-	w.pos = prev
-	Instances.beginWrite(list, prevRefs)
-	local ok, result = pcall(writeArgsInto, entry, w, a1, a2, a3, a4, a5, a6, a7, a8)
-	local refCount = Instances.endWrite()
-	local msgBytes = if ok then result else 0
-	local split = prev > 0 and (prev + msgBytes > BATCH_FLUSH_TARGET or (refCount > REFS_FLUSH_TARGET and refCount > prevRefs))
-	if not ok or split or msgBytes > RELIABLE_LIMIT then
+	local msgBytes = 0
+	for attempt = 1, 2 do
+		local refs = w.refs
+		if refs == nil then
+			refs = {}
+			w.refs = refs
+			w.refCount = 0
+		end
+		local list = refs :: { any }
+		local prevRefs = w.refCount :: number
+		local prev = w.committed
 		w.pos = prev
-		for i = refCount, prevRefs + 1, -1 do
-			list[i] = nil
+		Instances.beginWrite(list, prevRefs)
+		local ok, result = pcall(writeArgsInto, entry, w, a1, a2, a3, a4, a5, a6, a7, a8)
+		local refCount = Instances.endWrite()
+		if not ok then
+			w.pos = prev
+			for i = refCount, prevRefs + 1, -1 do
+				list[i] = nil
+			end
+			error(result, 3)
 		end
-		if prev > 0 and (split or not ok) then
-			-- Send what is already queued, then encode again with an empty reference list
+		msgBytes = result :: number
+		local widened = prevRefs > 0 and refCount >= 255
+		if msgBytes > RELIABLE_LIMIT and (not widened or attempt == 2) then
+			w.pos = prev
+			for i = refCount, prevRefs + 1, -1 do
+				list[i] = nil
+			end
+			error(`Ion: "{entry.name}" message ({msgBytes}B) exceeds {RELIABLE_LIMIT}B limit`, 3)
+		end
+		local split = prev > 0 and (prev + msgBytes > BATCH_FLUSH_TARGET or (refCount > REFS_FLUSH_TARGET and refCount > prevRefs) or refCount > Instances.MAX_REFS or msgBytes > RELIABLE_LIMIT)
+		if split and attempt == 1 then
+			w.pos = prev
+			for i = refCount, prevRefs + 1, -1 do
+				list[i] = nil
+			end
 			flushCursor(state, targetPeer, w, false, true)
-			enqueueRefs(state, entry, targetPeer, w, a1, a2, a3, a4, a5, a6, a7, a8)
-			return
+			continue
 		end
-		error(if ok then `Ion: "{entry.name}" message ({msgBytes}B) exceeds {RELIABLE_LIMIT}B limit` else result, 4)
+		if prev + msgBytes > RELIABLE_LIMIT or refCount > Instances.MAX_REFS then
+			w.pos = prev
+			for i = refCount, prevRefs + 1, -1 do
+				list[i] = nil
+			end
+			if msgBytes > RELIABLE_LIMIT then
+				error(`Ion: "{entry.name}" message ({msgBytes}B) exceeds {RELIABLE_LIMIT}B limit`, 3)
+			end
+			error(`Ion: "{entry.name}" re-entrant send overflowed reliable batch`, 3)
+		end
+		w.committed = prev + msgBytes
+		w.refCount = refCount
+		break
 	end
-	w.committed = prev + msgBytes
-	w.refCount = refCount
 
 	if state.statsOn then
 		local recipients = if targetPeer == nil and state.isServer then #state.bridge.players() else 1
@@ -1257,7 +1288,7 @@ local function decodeFrameSafe(data: buffer, len: number, ctx: Safety.SafeCtx, i
 				bid = hb
 			end
 			local entry = inbound[bid]
-			if entry == nil or not entry.isEvent or entry.arity ~= 1 then
+			if entry == nil or not entry.isEvent or entry.arity ~= 1 or entry.refs then
 				return -1, usedMulti
 			end
 			local count: number
@@ -1718,7 +1749,7 @@ local function handleIncomingClient(state: NetState, raw: unknown, unreliable: b
 				bid = hb
 			end
 			local entry = inbound[bid]
-			if entry == nil or not entry.isEvent or entry.arity ~= 1 then
+			if entry == nil or not entry.isEvent or entry.arity ~= 1 or entry.refs then
 				return
 			end
 			local count: number
@@ -2877,16 +2908,20 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 	for _, ch in planned.channels do
 		if ch.refs then
 			onRefs = function(player: any?, data: unknown, refs: unknown)
-				if type(data) ~= "buffer" or type(refs) ~= "table" then
+				if state.closed or type(data) ~= "buffer" or type(refs) ~= "table" then
 					return
 				end
-				Instances.attach(data, refs :: { any })
+				Instances.attach(data, refs :: { any }, state.isServer)
+				local ok, err
 				if state.isServer then
-					handleIncomingServer(state, player, data, false)
+					ok, err = pcall(handleIncomingServer, state, player, data, false)
 				else
-					handleIncomingClient(state, data, false)
+					ok, err = pcall(handleIncomingClient, state, data, false)
 				end
 				Instances.detach(data)
+				if not ok then
+					error(err, 0)
+				end
 			end
 			break
 		end
@@ -3374,35 +3409,38 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 			})
 		end
 
-		local function sendTo(player: any, a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
-			checkSide(true)
+		local function isValidPeer(player: any): boolean
 			if activePeers ~= nil then
-				if not activePeers[player] then
-					return
-				end
-			elseif not isPlayerFn(player) then
-				return
+				return activePeers[player] == true
 			end
-			enqueueRefs(state, entry, player, getPeerCursor(state, player, false), a1, a2, a3, a4, a5, a6, a7, a8)
+			return isPlayerFn(player)
 		end
 
 		return table.freeze({
-			send = sendTo,
+			send = function(player: any, a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
+				checkSide(true)
+				if not isValidPeer(player) then
+					return
+				end
+				enqueueRefs(state, entry, player, getPeerCursor(state, player, false), a1, a2, a3, a4, a5, a6, a7, a8)
+			end,
 			broadcast = function(a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
 				checkSide(true)
 				enqueueRefs(state, entry, nil, getBcastCursor(state, false), a1, a2, a3, a4, a5, a6, a7, a8)
 			end,
-			sendList = function(players: { Player }, ...: any)
+			sendList = function(players: { Player }, a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
 				checkSide(true)
 				for _, player in players do
-					sendTo(player, ...)
+					if isValidPeer(player) then
+						enqueueRefs(state, entry, player, getPeerCursor(state, player, false), a1, a2, a3, a4, a5, a6, a7, a8)
+					end
 				end
 			end,
-			sendExcept = function(excluded: Player, ...: any)
+			sendExcept = function(excluded: Player, a1: any, a2: any, a3: any, a4: any, a5: any, a6: any, a7: any, a8: any)
 				checkSide(true)
 				for _, player in bridge.players() do
-					if player ~= excluded then
-						sendTo(player, ...)
+					if player ~= excluded and isValidPeer(player) then
+						enqueueRefs(state, entry, player, getPeerCursor(state, player, false), a1, a2, a3, a4, a5, a6, a7, a8)
 					end
 				end
 			end,
@@ -4674,7 +4712,16 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 			end
 			table.clear(state.clearCaches)
 		end
+		local function clearWriterRefs(w: Writer?)
+			if w ~= nil and w.refs ~= nil then
+				table.clear(w.refs)
+				w.refCount = 0
+			end
+		end
 		if state.peerR ~= nil then
+			for _, w in state.peerR do
+				clearWriterRefs(w)
+			end
 			table.clear(state.peerR)
 			state.peerR = nil
 		end
@@ -4682,6 +4729,8 @@ function Network.create(name: string, schema: { [string]: any }, options: NetOpt
 			table.clear(state.peerU)
 			state.peerU = nil
 		end
+		clearWriterRefs(state.clientR)
+		clearWriterRefs(state.bcastR)
 		state.clientR = nil
 		state.clientU = nil
 		state.bcastR = nil

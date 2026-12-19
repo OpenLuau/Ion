@@ -16,13 +16,16 @@ type SafeCtx = Safety.SafeCtx
 local MAX_REFS = 4096 -- per message
 
 local Instances = {}
+Instances.MAX_REFS = MAX_REFS
 
 -- List being filled by the current send. Encoding never yields.
 local outRefs: { any }? = nil
+local outBase = 0
 local outCount = 0
 
 function Instances.beginWrite(refs: { any }, count: number)
 	outRefs = refs
+	outBase = count
 	outCount = count
 end
 
@@ -36,10 +39,12 @@ local frameRefs: { [buffer]: { any } } = setmetatable({}, { __mode = "k" }) :: a
 local lastFrame: buffer? = nil
 local lastRefs: { any }? = nil
 
-function Instances.attach(frame: buffer, refs: { any })
+function Instances.attach(frame: buffer, refs: { any }, cacheLast: boolean?)
 	frameRefs[frame] = refs
-	lastFrame = frame
-	lastRefs = refs
+	if cacheLast then
+		lastFrame = frame
+		lastRefs = refs
+	end
 end
 
 function Instances.detach(frame: buffer)
@@ -67,7 +72,7 @@ function Instances.codec(className: string?): any
 			idx = outCount
 			if idx == 0 or refs[idx] ~= v then
 				idx += 1
-				if idx > MAX_REFS then
+				if idx - outBase > MAX_REFS then
 					error(`Ion.inst: more than {MAX_REFS} Instances in one message`, 0)
 				end
 				refs[idx] = v
@@ -135,6 +140,8 @@ function Instances.codec(className: string?): any
 				pos += 2
 				if idx < 255 then
 					return fail(ctx, "Ion.inst: non-canonical reference")
+				elseif idx > MAX_REFS then
+					return fail(ctx, `Ion.inst: reference index {idx} exceeds {MAX_REFS}`)
 				end
 			end
 			local refs = if b == lastFrame then lastRefs else frameRefs[b]
