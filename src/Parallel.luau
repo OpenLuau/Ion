@@ -165,7 +165,7 @@ function Parallel.frameCodec(schema: { [string]: any }, compiled: CompiledBindin
 	local w = Cursor.new(512)
 
 	for _, ch in planned.channels do
-		if ch.kind ~= "event" then
+		if ch.kind ~= "event" or ch.refs then
 			continue
 		end
 		local id = ch.id
@@ -883,6 +883,12 @@ function Parallel.attachWorker(schema: { [string]: any }, opts: AttachWorkerOpti
 
 	for _, ch in planned.channels do
 		if ch.kind ~= "event" then
+			continue
+		end
+		if ch.refs then
+			if onMap[ch.name] ~= nil or batchMap[ch.name] ~= nil then
+				error(`Ion.attachWorker: "{ch.name}" uses Ion.inst, which does not support parallel workers`, 3)
+			end
 			continue
 		end
 		local valid = if isServer then ch.direction == "toServer" else ch.direction == "toClient"

@@ -53,6 +53,22 @@ Single-codec channels also expose `sendMany` / `broadcastMany` / `onBatch`, usin
 
 Explore live Wire v0.2 batch frames and truncation behavior in the interactive <a href="/ion/tools/inspector/" target="_self"><strong>Wire Frame Inspector</strong></a>.
 
+### Instance references {#instance-references}
+
+```luau
+Open = Ion.toServer(Ion.inst("BasePart"), Ion.u8),
+
+net.Open.on(function(player, door, speed)
+	if door == nil then
+		return -- deleted, streamed out, or never visible to the server
+	end
+end)
+```
+
+[Ion.inst](/api/Ion#inst) works inside structs, arrays, and other combinators on reliable `toServer` and `toClient` channels (except as an `Ion.map` key, where `Ion.array(Ion.struct(...))` should be used instead). Values are always `Instance?`: a reference arrives as `nil` when the receiver cannot see that Instance, so check before using it. If a client sends a value of the wrong class, the server drops the whole frame, as with any other malformed data. Use `{ validate = true }` to check the class when sending.
+
+These messages join the normal batch and keep their order. All Instances in a batch share one reference list, and an Instance used several times in a row is listed once. Roblox still has to resolve every reference, so numeric IDs remain cheaper for constant updates. Limits: 4096 Instances per message, and no support for unreliable or parallel channels, [Ion.frameCodec](/api/Ion#framecodec), RPCs, `sendMany`, `broadcastMany`, `onBatch`, `onView`, `Ion.encode`, or AOT compilation. Networks that do not use `Ion.inst` are unaffected.
+
 ## Controller functions
 
 - `net.flush()`: Immediately flushes all queued reliable and unreliable buffers.

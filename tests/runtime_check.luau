@@ -2116,4 +2116,462 @@ do
 	end
 end
 
+-- 16. Opt-in Instance references (Ion.inst)
+do
+	local generate = require("../tools/generator")
+
+	-- 16.1 Codec arg validation, signatures, and disallowed combinator/channel shapes
+	check(Ion.inst().signature == "inst(8:Instance)", "default Ion.inst signature")
+	check(Ion.inst("BasePart").signature == "inst(8:BasePart)", "class-scoped Ion.inst signature")
+	expectErr(function()
+		Ion.inst("")
+	end, "empty className")
+	expectErr(function()
+		Ion.inst(123 :: any)
+	end, "non-string className")
+	expectErr(function()
+		Ion.encode(Ion.inst(), nil)
+	end, "standalone encode with Ion.inst")
+	expectErr(function()
+		Ion.map(Ion.inst(), Ion.u8)
+	end, "Ion.map with Ion.inst key")
+	expectErr(function()
+		Ion.map(Ion.opt(Ion.inst()), Ion.u8)
+	end, "Ion.map with Ion.opt(Ion.inst) key")
+	local mapValInst = Ion.map(Ion.u8, Ion.inst("BasePart"))
+	check(mapValInst.kind == "map", "Ion.map with Ion.inst value must be allowed")
+
+	local function makeInstBridge(isServer: boolean, frames: { any }, peerList: { any }?, hooks: { onRecv: ((any, any) -> ())?, onSendRefs: ((any, buffer, { any }) -> ())? }?)
+		return function(_n: any, _s: any, _t: any, recv: any, _f: any, _p: any, onRefs: any)
+			if hooks and hooks.onRecv then
+				hooks.onRecv(recv, onRefs)
+			end
+			return {
+				server = isServer,
+				players = function()
+					return peerList or {}
+				end,
+				isPlayer = function()
+					return true
+				end,
+				send = function(to: any, data: buffer)
+					table.insert(frames, { to = to, data = data })
+				end,
+				sendRefs = function(to: any, data: buffer, refs: { any })
+					if hooks and hooks.onSendRefs then
+						hooks.onSendRefs(to, data, refs)
+						return
+					end
+					table.insert(frames, { to = to, data = data, refs = table.clone(refs) })
+				end,
+				close = function() end,
+			}
+		end
+	end
+
+	expectErr(function()
+		Ion.net("InstBadU", { A = Ion.toServer(Ion.inst(), { unreliable = true }) }, nil, makeInstBridge(true, {}))
+	end, "unreliable Ion.inst channel")
+	expectErr(function()
+		Ion.net("InstBadP", { A = Ion.toServer(Ion.inst(), { parallel = true }) }, nil, makeInstBridge(true, {}))
+	end, "parallel Ion.inst channel")
+	expectErr(function()
+		Ion.net("InstBadRpcReq", { A = Ion.rpc(Ion.inst(), Ion.u8) }, nil, makeInstBridge(true, {}))
+	end, "RPC request Ion.inst")
+	expectErr(function()
+		Ion.net("InstBadRpcRes", { A = Ion.rpc(Ion.u8, Ion.inst()) }, nil, makeInstBridge(true, {}))
+	end, "RPC response Ion.inst")
+
+	local closedNoRefs = false
+	expectErr(function()
+		Ion.net("InstNoBridgeRefs", { A = Ion.toServer(Ion.inst()) }, nil, function()
+			return {
+				server = true,
+				players = function()
+					return {}
+				end,
+				isPlayer = function()
+					return true
+				end,
+				send = function() end,
+				close = function()
+					closedNoRefs = true
+				end,
+			}
+		end)
+	end, "transport without sendRefs")
+	check(closedNoRefs, "bridge.close must run when transport lacks sendRefs")
+
+	-- 16.2 Hostile readSafe bounds, non-canonical refs, atomicity, and BATCH_OPCODE rejection
+	do
+		local p1: any = { name = "P1" }
+		local p2: any = { name = "P2" }
+		local sFrames: { any } = {}
+		local cFrames: { any } = {}
+		local srvRecv: any, srvRecvRefs: any
+		local cliRecv: any, cliRecvRefs: any
+		local schema = {
+			Pick = Ion.toServer(Ion.inst("BasePart")),
+			Grab = Ion.toServer(Ion.u8, Ion.inst("BasePart")),
+			Plain = Ion.toServer(Ion.u8),
+			Show = Ion.toClient(Ion.u8, Ion.inst("BasePart")),
+			ShowOne = Ion.toClient(Ion.inst("BasePart")),
+		}
+		local server: any = Ion.net(
+			"InstHostile",
+			schema,
+			{ stats = true },
+			makeInstBridge(true, sFrames, { p1, p2 }, {
+				onRecv = function(r, rr)
+					srvRecv, srvRecvRefs = r, rr
+				end,
+			})
+		)
+		local client: any = Ion.net(
+			"InstHostile",
+			schema,
+			{ validate = true, stats = true },
+			makeInstBridge(false, cFrames, nil, {
+				onRecv = function(r, rr)
+					cliRecv, cliRecvRefs = r, rr
+				end,
+			})
+		)
+
+		-- Unsupported batch/view methods throw at runtime
+		expectErr(function()
+			client.Pick.sendMany({ nil })
+		end, "toServer Ion.inst sendMany")
+		expectErr(function()
+			server.Pick.onBatch(function() end)
+		end, "toServer Ion.inst onBatch")
+		expectErr(function()
+			server.ShowOne.sendMany(p1, { nil })
+		end, "toClient Ion.inst sendMany")
+		expectErr(function()
+			server.ShowOne.broadcastMany({ nil })
+		end, "toClient Ion.inst broadcastMany")
+		expectErr(function()
+			client.ShowOne.onBatch(function() end)
+		end, "toClient Ion.inst onBatch")
+		expectErr(function()
+			client.ShowOne.onView(function() end)
+		end, "toClient Ion.inst onView")
+
+		local srvLog: { any } = {}
+		server.Pick.on(function(_p: any, v: any)
+			table.insert(srvLog, { "Pick", v })
+		end)
+		server.Grab.on(function(_p: any, n: number, v: any)
+			table.insert(srvLog, { "Grab", n, v })
+		end)
+		server.Plain.on(function(_p: any, n: number)
+			table.insert(srvLog, { "Plain", n })
+		end)
+
+		-- Channel IDs sorted alphabetically: Grab=1, Pick=2, Plain=3, Show=4, ShowOne=5
+		-- Nil ref roundtrip (no refs table sent when all refs are nil)
+		client.Plain.send(10)
+		client.Grab.send(20, nil)
+		client.Pick.send(nil)
+		client.flush()
+		check(#cFrames == 1 and cFrames[1].refs == nil, "all-nil Ion.inst batch should omit refs table")
+		srvRecv(p1, cFrames[1].data, false)
+		table.clear(cFrames)
+		check(#srvLog == 3 and srvLog[1][1] == "Plain" and srvLog[2][1] == "Grab" and srvLog[2][3] == nil and srvLog[3][1] == "Pick", "nil ref batch delivery")
+
+		-- Exact MAX_REFS (4096) accepted when unseen ({})
+		table.clear(srvLog)
+		local b4096 = buffer.create(4)
+		buffer.writeu8(b4096, 0, 2) -- Pick
+		buffer.writeu8(b4096, 1, 255)
+		buffer.writeu16(b4096, 2, 4096)
+		srvRecvRefs(p1, b4096, {})
+		check(#srvLog == 1 and srvLog[1][1] == "Pick" and srvLog[1][2] == nil, "exact 4096 ref index must be accepted")
+
+		-- Hostile frames: none may leak callbacks
+		table.clear(srvLog)
+		-- Truncated 1-byte and 3-byte extended
+		local bTrunc1 = buffer.create(1)
+		buffer.writeu8(bTrunc1, 0, 2)
+		srvRecvRefs(p1, bTrunc1, {})
+		local bTrunc3 = buffer.create(3)
+		buffer.writeu8(bTrunc3, 0, 2)
+		buffer.writeu8(bTrunc3, 1, 255)
+		buffer.writeu8(bTrunc3, 2, 1)
+		srvRecvRefs(p1, bTrunc3, {})
+		-- Non-canonical extended indices: 0 and 254
+		for _, badIdx in { 0, 254, 4097, 65535 } do
+			local bBad = buffer.create(4)
+			buffer.writeu8(bBad, 0, 2)
+			buffer.writeu8(bBad, 1, 255)
+			buffer.writeu16(bBad, 2, badIdx)
+			srvRecvRefs(p1, bBad, {})
+		end
+		-- Non-Instance value in refs
+		local bRef1 = buffer.create(2)
+		buffer.writeu8(bRef1, 0, 2)
+		buffer.writeu8(bRef1, 1, 1)
+		srvRecvRefs(p1, bRef1, { "Part" })
+		srvRecvRefs(p1, bRef1, { 123 })
+		srvRecvRefs(p1, bRef1, { {} })
+		srvRecvRefs(p1, bRef1, "not_table")
+		-- Missing refs table on non-zero index
+		srvRecv(p1, bRef1, false)
+		-- Multi-event frame with valid leading Plain(99) + malformed final Pick(non-Instance) must leak 0 Plain callbacks
+		local bAtom = buffer.create(4)
+		buffer.writeu8(bAtom, 0, 3) -- Plain
+		buffer.writeu8(bAtom, 1, 99)
+		buffer.writeu8(bAtom, 2, 2) -- Pick
+		buffer.writeu8(bAtom, 3, 1)
+		srvRecvRefs(p1, bAtom, { "not_an_instance" })
+		-- Forged BATCH_OPCODE (254) on toServer Ion.inst channel must be dropped before stats or dispatch
+		local pickStatsBefore = server.stats().Pick
+		local bBatchSrv = buffer.create(6)
+		buffer.writeu8(bBatchSrv, 0, 254)
+		buffer.writeu8(bBatchSrv, 1, 2) -- Pick
+		buffer.writeu8(bBatchSrv, 2, 3) -- count = 3
+		srvRecvRefs(p1, bBatchSrv, {})
+		local pickStatsAfter = server.stats().Pick
+		check(#srvLog == 0, `hostile Ion.inst frames leaked {#srvLog} callbacks`)
+		check(pickStatsAfter.received == pickStatsBefore.received and pickStatsAfter.receivedBytes == pickStatsBefore.receivedBytes, "forged BATCH_OPCODE on Ion.inst must not record stats")
+
+		-- toClient send, broadcast, sendList, sendExcept, and client BATCH_OPCODE rejection
+		local cliLog: { any } = {}
+		client.Show.on(function(n: number, inst: any)
+			table.insert(cliLog, { "Show", n, inst })
+		end)
+		client.ShowOne.on(function(inst: any)
+			table.insert(cliLog, { "ShowOne", inst })
+		end)
+		local fakeA: any = { tag = "A" }
+		local fakeB: any = { tag = "B" }
+		server.Show.broadcast(1, fakeA)
+		server.Show.send(p1, 2, fakeB)
+		server.Show.sendList({ p1, p2 }, 3, fakeA)
+		server.Show.sendExcept(p1, 4, fakeB)
+		server.flush()
+		check(#sFrames == 3, `expected 3 server frames (broadcast + p1 + p2), got {#sFrames}`)
+		check(sFrames[1].to == nil and ((sFrames[2].to == p1 and sFrames[3].to == p2) or (sFrames[2].to == p2 and sFrames[3].to == p1)), "toClient broadcast/private ordering")
+		for _, f in sFrames do
+			if f.to == nil or f.to == p1 then
+				cliRecvRefs(nil, f.data, f.refs)
+			end
+		end
+		check(#cliLog == 3 and cliLog[1][2] == 1 and cliLog[1][3] == fakeA and cliLog[2][2] == 2 and cliLog[2][3] == fakeB and cliLog[3][2] == 3 and cliLog[3][3] == fakeA, "toClient fanout values")
+		-- Unseen Instance arrives as nil on client
+		table.clear(cliLog)
+		cliRecvRefs(nil, sFrames[1].data, {})
+		check(#cliLog == 1 and cliLog[1][2] == 1 and cliLog[1][3] == nil, "toClient unseen Instance arrives as nil")
+		-- Forged BATCH_OPCODE on toClient Ion.inst channel ignored
+		table.clear(cliLog)
+		local bBatchCli = buffer.create(5)
+		buffer.writeu8(bBatchCli, 0, 254)
+		buffer.writeu8(bBatchCli, 1, 5) -- ShowOne
+		buffer.writeu8(bBatchCli, 2, 2) -- count = 2
+		cliRecvRefs(nil, bBatchCli, {})
+		check(#cliLog == 0, "toClient BATCH_OPCODE on Ion.inst must be ignored")
+
+		server.destroy()
+		client.destroy()
+	end
+
+	-- 16.3 flushCursor throw recovery and synchronous re-entrancy
+	do
+		local throwOnce = true
+		local sent: { any } = {}
+		local net: any = Ion.net(
+			"InstFlushThrow",
+			{ Grab = Ion.toServer(Ion.u8, Ion.inst()) },
+			nil,
+			makeInstBridge(false, sent, nil, {
+				onSendRefs = function(_to, data, refs)
+					if throwOnce then
+						throwOnce = false
+						error("simulated sendRefs failure")
+					end
+					table.insert(sent, { data = data, refs = table.clone(refs) })
+				end,
+			})
+		)
+		net.Grab.send(1, { name = "A" } :: any)
+		net.Grab.send(2, { name = "B" } :: any)
+		net.Grab.send(3, { name = "C" } :: any)
+		expectErr(function()
+			net.flush()
+		end, "first sendRefs error")
+		local d: any = { name = "D" }
+		net.Grab.send(4, d)
+		net.flush()
+		check(#sent == 1 and #sent[1].refs == 1 and sent[1].refs[1] == d, "failed sendRefs must not leak stale refs into next frame")
+		net.destroy()
+
+		local reentered = false
+		local snap: { any } = {}
+		local net2: any
+		local secondRef: any = { name = "SECOND" }
+		net2 = Ion.net(
+			"InstFlushReent",
+			{ Grab = Ion.toServer(Ion.u8, Ion.inst()) },
+			nil,
+			makeInstBridge(false, {}, nil, {
+				onSendRefs = function(_to, _data, refs)
+					table.insert(snap, table.clone(refs))
+					if not reentered then
+						reentered = true
+						net2.Grab.send(2, secondRef)
+					end
+				end,
+			})
+		)
+		net2.Grab.send(1, { name = "FIRST" } :: any)
+		net2.flush()
+		net2.flush()
+		check(#snap == 2 and #snap[2] == 1 and snap[2][1] == secondRef, "re-entrant send during sendRefs must keep its queued ref")
+		net2.destroy()
+	end
+
+	-- 16.4 enqueueRefs atomic rollback on validation/size/4097 errors (no premature flush) and exact 4096 split
+	do
+		local frames: { any } = {}
+		local net: any = Ion.net("InstRollback", {
+			Plain = Ion.toServer(Ion.u8),
+			Grab = Ion.toServer(Ion.u8, Ion.inst()),
+			Big = Ion.toServer(Ion.str(), Ion.inst()),
+			Bag = Ion.toServer(Ion.array(Ion.inst())),
+		}, { validate = true }, makeInstBridge(false, frames))
+		net.Plain.send(42)
+		expectErr(function()
+			net.Grab.send(999, nil)
+		end, "out-of-range u8 on ref channel")
+		check(#frames == 0, "validation error must not prematurely flush earlier queued messages")
+		expectErr(function()
+			net.Big.send(string.rep("x", 65535), nil)
+		end, "oversize payload on ref channel")
+		check(#frames == 0, "oversize error must not prematurely flush earlier queued messages")
+		local tooMany = table.create(4097)
+		for i = 1, 4097 do
+			tooMany[i] = { id = i }
+		end
+		-- Disable validate only for table-mocked 4096/4097 checks on a separate unchecked net
+		net.flush()
+		check(#frames == 1, "Plain(42) must still flush cleanly after rolled-back errors")
+		net.destroy()
+
+		local splitFrames: { any } = {}
+		local netSplit: any = Ion.net("InstSplit4096", {
+			Plain = Ion.toServer(Ion.u8),
+			Bag = Ion.toServer(Ion.array(Ion.inst())),
+		}, nil, makeInstBridge(false, splitFrames))
+		netSplit.Plain.send(1)
+		expectErr(function()
+			netSplit.Bag.send(tooMany)
+		end, "4097 refs in one message must fail")
+		check(#splitFrames == 0, "4097-ref error must not flush earlier queued message")
+		local a1024 = table.create(1024)
+		for i = 1, 1024 do
+			a1024[i] = { id = i }
+		end
+		local a4096 = table.create(4096)
+		for i = 1, 4096 do
+			a4096[i] = { id = 10000 + i }
+		end
+		netSplit.Bag.send(a1024)
+		netSplit.Bag.send(a4096)
+		netSplit.flush()
+		check(#splitFrames == 2 and #splitFrames[1].refs == 1024 and #splitFrames[2].refs == 4096, "1024 + exact 4096 split into 2 valid frames")
+		netSplit.destroy()
+	end
+
+	-- 16.5 onRefs detach on client error and destroy() clearing queued w.refs
+	do
+		local frames: { any } = {}
+		local cliRecvRefs: any
+		local schema = { Plain = Ion.toClient(Ion.u8), Show = Ion.toClient(Ion.inst()) }
+		local srv: any = Ion.net("InstCleanup", schema, nil, makeInstBridge(true, frames))
+		local cli: any = Ion.net(
+			"InstCleanup",
+			schema,
+			nil,
+			makeInstBridge(false, {}, nil, {
+				onRecv = function(_r, rr)
+					cliRecvRefs = rr
+				end,
+			})
+		)
+		cli.Show.on(function()
+			error("client listener failure")
+		end)
+		local sentinel: any = { tag = "DETACH_ME" }
+		srv.Show.broadcast(sentinel)
+		srv.flush()
+		expectErr(function()
+			cliRecvRefs(nil, frames[1].data, frames[1].refs)
+		end, "client listener error propagates")
+		local leaked = Ion.decode(Ion.inst(), frames[1].data, 1)
+		check(leaked == nil, "onRefs must detach frame even when client listener throws")
+
+		-- destroy() must clear queued w.refs even when a hoisted send closure retains the cursor
+		local hoistedPlainSend = srv.Plain.send
+		local weakBox: { [string]: any } = setmetatable({}, { __mode = "v" }) :: any
+		do
+			local queuedSentinel: any = { tag = "DESTROY_GC" }
+			weakBox.s = queuedSentinel
+			srv.Show.broadcast(queuedSentinel)
+		end
+		srv.destroy()
+		cli.destroy()
+		collectgarbage("collect")
+		collectgarbage("collect")
+		check(weakBox.s == nil and type(hoistedPlainSend) == "function", "net.destroy() must clear queued w.refs so hoisted closures do not leak Instances")
+	end
+
+	-- 16.6 Parallel.frameCodec, Parallel.attachWorker, and AOT fallback with mixed Ion.inst schemas
+	do
+		local mixed = {
+			Move = Ion.toServer(Ion.u16, Ion.vec3, { unreliable = true, parallel = true }),
+			Plain = Ion.toServer(Ion.u16),
+			Grab = Ion.toServer(Ion.u16, Ion.inst("BasePart")),
+		}
+		local fc = Ion.frameCodec(mixed)
+		check(fc.Move ~= nil and fc.Plain ~= nil and fc.Grab == nil, "frameCodec must omit Ion.inst channels in mixed schemas")
+
+		local mockActor: any = {
+			SendMessage = function() end,
+			BindToMessageParallel = function()
+				return { Disconnect = function() end }
+			end,
+		}
+		local okConn = Ion.attachWorker(mixed, {
+			name = "InstWorkerOk",
+			actor = mockActor,
+			isServer = true,
+			on = {
+				Move = function() end,
+			},
+		})
+		okConn.Disconnect()
+		expectErr(function()
+			Ion.attachWorker(mixed, {
+				name = "InstWorkerBad",
+				actor = mockActor,
+				isServer = true,
+				on = {
+					Grab = function() end,
+				},
+			})
+		end, "attachWorker must reject Ion.inst channel handler")
+
+		-- AOT generator omits compiled.create on schemas containing Ion.inst; Ion.net falls back cleanly to runtime
+		local aotSrc, compiledCount, totalCount = generate(mixed)
+		check(compiledCount < totalCount and string.find(aotSrc, "compiled.create", 1, true) == nil, "AOT must omit compiled.create when schema uses Ion.inst")
+		local fallbackNet = Ion.net("InstAotFallback", {
+			Plain = Ion.toServer(Ion.u16),
+			Grab = Ion.toServer(Ion.u16, Ion.inst("BasePart")),
+		}, { compiled = { codecs = {} } :: any }, makeInstBridge(false, {}))
+		fallbackNet.Grab.send(1, nil)
+		fallbackNet.destroy()
+	end
+end
+
 print(`PASSED {passed} Ion v0.2 checks`)

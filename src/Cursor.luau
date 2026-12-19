@@ -14,6 +14,8 @@ export type Writer = {
 	committed: number,
 	limitCap: number,
 	fastCap: number,
+	refs: { any }?, -- Instances referenced by the committed bytes (Ion.inst)
+	refCount: number?,
 }
 
 local MAX_SAFE_INT = 9007199254740991 -- 2^53 - 1
