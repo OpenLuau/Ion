@@ -4637,9 +4637,22 @@ function Codecs.fixedArray(elem: AnyCodec, count: number): AnyCodec
 	)
 end
 
+local function isInstKey(c: AnyCodec): boolean
+	if c.kind == "inst" then
+		return true
+	end
+	if c.kind == "opt" and c.inner ~= nil then
+		return isInstKey(c.inner)
+	end
+	return false
+end
+
 function Codecs.map(keyCodec: AnyCodec, valCodec: AnyCodec, maxEntries: number?): AnyCodec
 	assertWireCodec(keyCodec, "Ion.map")
 	assertWireCodec(valCodec, "Ion.map")
+	if isInstKey(keyCodec) then
+		error("Ion.map: Ion.inst cannot be used as a map key (use Ion.array(Ion.struct(...)))", 2)
+	end
 	local prefix, maxN = Plan.prefixForMax(maxEntries)
 	local kW, kWC, kR, kRS = keyCodec.write, keyCodec.writeChecked, keyCodec.read, keyCodec.readSafe
 	local vW, vWC, vR, vRS = valCodec.write, valCodec.writeChecked, valCodec.read, valCodec.readSafe

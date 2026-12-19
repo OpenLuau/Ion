@@ -63,6 +63,15 @@ export type Codec<T> = {
 	read fixedSize: number?, -- fixed wire width in bytes, or nil for variable-length codecs
 }
 
+--- Typed binary wire codec carrying opt-in [Instance] references (see [Ion.inst]).
+export type RefCodec<T> = {
+	read _type: T, -- phantom Luau type marker used by Ion.Infer
+	read _refs: true, -- phantom marker omitting unsupported batch/view channel methods
+	read kind: string, -- codec kind identifier (such as "inst", "struct", "array")
+	read signature: string, -- canonical wire-compatibility signature used in schema handshakes
+	read fixedSize: number?, -- fixed wire width in bytes, or nil for variable-length codecs
+}
+
 --- Typed client-to-server event channel created by [Ion.toServer].
 export type ServerChannel<T...> = {
 	send: (T...) -> (), -- queue a payload from the client to the server
@@ -244,8 +253,52 @@ local function makeEventSpec(direction: "toServer" | "toClient", ...: any): any
 	})
 end
 
+type function WrapCodec(valTy: type, src1: type, src2: type): type
+	local hasRefs = false
+	if src1:is("table") and src1:readproperty(types.singleton("_refs")) ~= nil then
+		hasRefs = true
+	elseif src2:is("table") and src2:readproperty(types.singleton("_refs")) ~= nil then
+		hasRefs = true
+	end
+	local out = types.newtable()
+	out:setreadproperty(types.singleton("_type"), valTy)
+	if hasRefs then
+		out:setreadproperty(types.singleton("_refs"), types.singleton(true))
+	end
+	out:setreadproperty(types.singleton("kind"), types.string)
+	out:setreadproperty(types.singleton("signature"), types.string)
+	out:setreadproperty(types.singleton("fixedSize"), types.optional(types.number))
+	return out
+end
+
+type function StructCodec(fields: type): type
+	if not fields:is("table") then
+		error("Ion.struct expects a table of field codecs")
+	end
+	local val = types.newtable()
+	local hasRefs = false
+	for name, entry in fields:properties() do
+		local c = entry.read
+		local t = if c and c:is("table") then c:readproperty(types.singleton("_type")) else nil
+		if c and c:is("table") and c:readproperty(types.singleton("_refs")) ~= nil then
+			hasRefs = true
+		end
+		val:setproperty(name, t or types.any)
+	end
+	local out = types.newtable()
+	out:setreadproperty(types.singleton("_type"), val)
+	if hasRefs then
+		out:setreadproperty(types.singleton("_refs"), types.singleton(true))
+	end
+	out:setreadproperty(types.singleton("kind"), types.string)
+	out:setreadproperty(types.singleton("signature"), types.string)
+	out:setreadproperty(types.singleton("fixedSize"), types.optional(types.number))
+	return out
+end
+
 type function BuildServerSpec(playerTy: type, connTy: type, a1: type, a2: type, a3: type, a4: type, a5: type, a6: type, a7: type, a8: type, a9: type): type
 	local payload = {}
+	local hasRefs = false
 	local raw = { a1, a2, a3, a4, a5, a6, a7, a8, a9 }
 	local lastIdx = 0
 	for i = 1, 9 do
@@ -259,6 +312,9 @@ type function BuildServerSpec(playerTy: type, connTy: type, a1: type, a2: type, 
 		if t ~= nil then
 			if #payload >= 8 then
 				error("Ion: at most 8 variadic arguments per event (use Ion.struct for larger records)")
+			end
+			if c:readproperty(types.singleton("_refs")) ~= nil then
+				hasRefs = true
 			end
 			table.insert(payload, t)
 		elseif i < lastIdx then
@@ -305,7 +361,7 @@ type function BuildServerSpec(playerTy: type, connTy: type, a1: type, a2: type, 
 	ch:setproperty(types.singleton("send"), types.newfunction({ head = sendParams }, { head = {} }))
 	ch:setproperty(types.singleton("on"), regFn)
 	ch:setproperty(types.singleton("onAsync"), regFn)
-	if #payload == 1 then
+	if #payload == 1 and not hasRefs then
 		local arrTy = types.newtable()
 		arrTy:setindexer(types.number, payload[1])
 		ch:setproperty(types.singleton("sendMany"), types.newfunction({ head = { arrTy } }, { head = {} }))
@@ -320,6 +376,7 @@ end
 
 type function BuildClientSpec(playerTy: type, playerArrTy: type, connTy: type, a1: type, a2: type, a3: type, a4: type, a5: type, a6: type, a7: type, a8: type, a9: type): type
 	local payload = {}
+	local hasRefs = false
 	local raw = { a1, a2, a3, a4, a5, a6, a7, a8, a9 }
 	local lastIdx = 0
 	for i = 1, 9 do
@@ -333,6 +390,9 @@ type function BuildClientSpec(playerTy: type, playerArrTy: type, connTy: type, a
 		if t ~= nil then
 			if #payload >= 8 then
 				error("Ion: at most 8 variadic arguments per event (use Ion.struct for larger records)")
+			end
+			if c:readproperty(types.singleton("_refs")) ~= nil then
+				hasRefs = true
 			end
 			table.insert(payload, t)
 		elseif i < lastIdx then
@@ -388,7 +448,7 @@ type function BuildClientSpec(playerTy: type, playerArrTy: type, connTy: type, a
 	ch:setproperty(types.singleton("sendExcept"), types.newfunction({ head = exceptParams }, { head = {} }))
 	ch:setproperty(types.singleton("on"), regFn)
 	ch:setproperty(types.singleton("onAsync"), regFn)
-	if #payload == 1 then
+	if #payload == 1 and not hasRefs then
 		local arrTy = types.newtable()
 		arrTy:setindexer(types.number, payload[1])
 		ch:setproperty(types.singleton("sendMany"), types.newfunction({ head = { playerTy, arrTy } }, { head = {} }))
@@ -589,7 +649,7 @@ local Ion = {
 	--- Length-prefixed raw `buffer` codec with inferred length prefix from `maxBytes`.
 	bytes = Codecs.bytes :: (maxBytes: number?) -> Codec<buffer>,
 	--- Opt-in [Instance] reference codec checked with `IsA(className)` on the server (reliable event channels only).
-	inst = Instances.codec :: (className: string?) -> Codec<Instance?>,
+	inst = Instances.codec :: (className: string?) -> RefCodec<Instance?>,
 
 	-- Roblox & domain compression codecs
 
@@ -619,9 +679,8 @@ local Ion = {
 	cframeQ = Codecs.cframeQ :: (posCodec: Codec<Vector3>, rotCodec: Codec<CFrame>?) -> Codec<CFrame>,
 
 	-- Compositional combinators & high-level compression
-
 	--- Optional value combinator. Inside [Ion.struct], its 1-bit presence flag is hoisted into the leading bit-header.
-	opt = Codecs.opt :: <C>(inner: C) -> Codec<Infer<C>?>,
+	opt = Codecs.opt :: <C>(inner: C) -> WrapCodec<Infer<C>?, C, nil>,
 	--- Discriminated union combinator keyed by `tagKey` (default `"tag"`).
 	tagged = Codecs.tagged :: (variants: { [string]: any }, tagKey: string?) -> Codec<any>,
 	--[[
@@ -631,15 +690,15 @@ local Ion = {
 	presence flags, `bits`, small `enum`), fixed-width fields, and dynamic
 	fields so runtime and AOT peers produce bit-identical wire bytes.
 	]]
-	struct = Codecs.struct :: <F>(fields: F) -> Codec<InferStruct<F>>,
+	struct = Codecs.struct :: <F>(fields: F) -> StructCodec<F>,
 	--- Variable-length array codec with inferred length prefix (`maxCount`). Auto-bitpacks [Ion.bool] to 1 bit per element.
-	array = Codecs.array :: <C>(elem: C, maxCount: number?) -> Codec<{ Infer<C> }>,
+	array = Codecs.array :: <C>(elem: C, maxCount: number?) -> WrapCodec<{ Infer<C> }, C, nil>,
 	--- Fixed-length array codec with zero length-prefix overhead (`count` elements exact).
 	fixedArray = Codecs.fixedArray :: <C>(elem: C, count: number) -> Codec<{ Infer<C> }>,
 	--- Key-value map codec with inferred entry-count prefix (`maxEntries`).
-	map = Codecs.map :: <K, V>(keyCodec: K, valCodec: V, maxEntries: number?) -> Codec<{ [Infer<K>]: Infer<V> }>,
+	map = Codecs.map :: <K, V>(keyCodec: K, valCodec: V, maxEntries: number?) -> WrapCodec<{ [Infer<K>]: Infer<V> }, K, V>,
 	--- Struct array codec indexed by a unique `keyField` for order-insensitive [Ion.delta] diffing.
-	keyedArray = Codecs.keyedArray :: <C>(keyField: string, elem: C, maxCount: number?) -> Codec<{ Infer<C> }>,
+	keyedArray = Codecs.keyedArray :: <C>(keyField: string, elem: C, maxCount: number?) -> WrapCodec<{ Infer<C> }, C, nil>,
 	--[[
 	Columnar Structure-of-Arrays (SoA) codec returning an array of row structs.
 
@@ -648,13 +707,13 @@ local Ion = {
 	compression shrinks snapshots dramatically. Accepts either row arrays or
 	column tables on encode.
 	]]
-	soa = SoA.soa :: <C>(structCodec: C, opts: SoARowOptions?) -> Codec<{ Infer<C> }>,
+	soa = SoA.soa :: <C>(structCodec: C, opts: SoARowOptions?) -> WrapCodec<{ Infer<C> }, C, nil>,
 	--[[
 	Columnar SoA codec producing wire-identical bytes to [Ion.soa] while typing
 	both encode and decode as column-major tables (`{ field: { T } }`) suited
 	for ECS / Jecs storage.
 	]]
-	soaColumns = SoA.soaColumns :: <C>(structCodec: C, opts: SoARowOptions?) -> Codec<InferSoAColumns<C>>,
+	soaColumns = SoA.soaColumns :: <C>(structCodec: C, opts: SoARowOptions?) -> WrapCodec<InferSoAColumns<C>, C, nil>,
 	--[[
 	Copy-on-write delta codec wrapping [Ion.struct], [Ion.map], or
 	[Ion.keyedArray].
