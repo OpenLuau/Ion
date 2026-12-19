@@ -158,41 +158,49 @@ local function run(): string
 
 	register("Ion.inst references, ordering, and hostile frames", function()
 		local player: any = {}
-		local frames: { any } = {}
-		local receive: any, receiveRefs: any
+		local otherPlayer: any = {}
+		local clientFrames: { any } = {}
+		local serverFrames: { any } = {}
+		local srvReceive: any, srvReceiveRefs: any
+		local cliReceive: any, cliReceiveRefs: any
 		local function open(isServer: boolean)
 			return function(_n: any, _s: any, _t: any, recv: any, _f: any, _p: any, onRefs: any)
 				if isServer then
-					receive, receiveRefs = recv, onRefs
+					srvReceive, srvReceiveRefs = recv, onRefs
+				else
+					cliReceive, cliReceiveRefs = recv, onRefs
 				end
+				local sink = if isServer then serverFrames else clientFrames
 				return {
 					server = isServer,
 					players = function()
-						return { player }
+						return { player, otherPlayer }
 					end,
 					isPlayer = function()
 						return true
 					end,
-					send = function(_to: any, data: buffer)
-						table.insert(frames, { data = data })
+					send = function(to: any, data: buffer)
+						table.insert(sink, { to = to, data = data })
 					end,
-					sendRefs = function(_to: any, data: buffer, refs: any)
-						table.insert(frames, { data = data, refs = table.clone(refs) }) -- the sender reuses its list
+					sendRefs = function(to: any, data: buffer, refs: any)
+						table.insert(sink, { to = to, data = data, refs = table.clone(refs) })
 					end,
 					close = function() end,
 				}
 			end
 		end
-		local function schema(): any
+		local function makeSchema()
 			return {
 				Grab = Ion.toServer(Ion.u16, Ion.inst("BasePart")),
 				Bag = Ion.toServer(Ion.struct({ owner = Ion.inst(), extra = Ion.opt(Ion.inst()), parts = Ion.array(Ion.inst("BasePart")) })),
 				Plain = Ion.toServer(Ion.u8),
+				Show = Ion.toClient(Ion.u8, Ion.inst("BasePart")),
 			}
 		end
-		local server: any = Ion.net("Refs", schema(), nil, open(true))
-		local client: any = Ion.net("Refs", schema(), { validate = true }, open(false))
+		local server = Ion.net("Refs", makeSchema(), nil, open(true))
+		local client = Ion.net("Refs", makeSchema(), { validate = true }, open(false))
 		local log: { any } = {}
+		local clientLog: { any } = {}
 		server.Grab.on(function(_p, id, part)
 			table.insert(log, { "Grab", id, part })
 		end)
@@ -202,16 +210,19 @@ local function run(): string
 		server.Plain.on(function(_p, n)
 			table.insert(log, { "Plain", n })
 		end)
-		local function pump()
+		client.Show.on(function(n, part)
+			table.insert(clientLog, { n, part })
+		end)
+		local function pumpToServer()
 			client.flush()
-			for _, frame in frames do
+			for _, frame in clientFrames do
 				if frame.refs then
-					receiveRefs(player, frame.data, frame.refs)
+					srvReceiveRefs(player, frame.data, frame.refs)
 				else
-					receive(player, frame.data, false)
+					srvReceive(player, frame.data, false)
 				end
 			end
-			table.clear(frames)
+			table.clear(clientFrames)
 		end
 
 		local part, other, folder = Instance.new("Part"), Instance.new("Part"), Instance.new("Folder")
@@ -221,59 +232,107 @@ local function run(): string
 		client.Bag.send({ owner = folder, extra = nil, parts = { part, part } })
 		client.Grab.send(8, nil)
 		client.flush()
-		assert(#frames == 1 and #frames[1].refs == 3, "messages should share one frame and reuse a repeated reference")
-		pump()
+		assert(#clientFrames == 1 and #clientFrames[1].refs == 3, "messages should share one frame and reuse a repeated reference")
+		pumpToServer()
 		assert(#log == 5, `expected 5 messages, got {#log}`)
 		assert(log[1][2] == 1 and log[2][2] == 7 and log[2][3] == part and log[3][2] == 2, "reference order or value")
 		local bag = log[4][2]
 		assert(bag.owner == folder and bag.extra == nil and #bag.parts == 2 and bag.parts[2] == part, "nested references")
 		assert(log[5][2] == 8 and log[5][3] == nil, "nil reference")
 
-		-- Hostile frames: none may reach a listener
+		-- Server -> client roundtrips (broadcast, send, sendList, sendExcept, and unseen nil delivery)
+		server.Show.broadcast(1, part)
+		server.Show.send(player, 2, other)
+		server.Show.sendList({ player, otherPlayer }, 3, part)
+		server.Show.sendExcept(player, 4, other)
+		server.flush()
+		assert(#serverFrames == 3, `expected 3 server frames, got {#serverFrames}`)
+		for _, frame in serverFrames do
+			if frame.to == nil or frame.to == player then
+				if frame.refs then
+					cliReceiveRefs(nil, frame.data, frame.refs)
+				else
+					cliReceive(nil, frame.data, false)
+				end
+			end
+		end
+		assert(#clientLog == 3 and clientLog[1][2] == part and clientLog[2][2] == other and clientLog[3][2] == part, "toClient reference values")
+		table.clear(clientLog)
+		cliReceiveRefs(nil, serverFrames[1].data, {}) -- unseen Instance arrives as nil on client
+		assert(#clientLog == 1 and clientLog[1][1] == 1 and clientLog[1][2] == nil, "toClient unseen Instance arrives as nil")
+		table.clear(serverFrames)
+
+		-- Hostile frames: none may reach a listener (including multi-event atomicity, non-canonical, and >4096)
 		client.Grab.send(9, part)
 		client.flush()
-		local good = frames[1].data
-		table.clear(frames)
+		local good = clientFrames[1].data
+		table.clear(clientFrames)
+		client.Plain.send(42)
+		client.Grab.send(10, part)
+		client.flush()
+		local multiGood = clientFrames[1].data
+		table.clear(clientFrames)
 		table.clear(log)
 		local long = buffer.create(buffer.len(good) + 1)
 		buffer.copy(long, 0, good)
 		local short = buffer.create(buffer.len(good) - 1)
 		buffer.copy(short, 0, good, 0, buffer.len(short))
-		receiveRefs(player, good, { folder }) -- wrong class
-		receiveRefs(player, good, { "Part" }) -- not an Instance
-		receiveRefs(player, good, part) -- reference list is not a table
-		receiveRefs(player, long, { part }) -- trailing byte
-		receiveRefs(player, short, { part }) -- truncated
-		receiveRefs(player, buffer.create(0), { part })
-		receiveRefs(player, "nope", { part })
-		receive(player, good, false) -- reference message without its references
+		local nonCanon = buffer.create(6)
+		buffer.copy(nonCanon, 0, good, 0, 3)
+		buffer.writeu8(nonCanon, 3, 255)
+		buffer.writeu16(nonCanon, 4, 1)
+		local over4096 = buffer.create(6)
+		buffer.copy(over4096, 0, good, 0, 3)
+		buffer.writeu8(over4096, 3, 255)
+		buffer.writeu16(over4096, 4, 4097)
+		srvReceiveRefs(player, good, { folder }) -- wrong class
+		srvReceiveRefs(player, multiGood, { folder }) -- valid leading Plain + wrong-class final Grab must leak 0 callbacks
+		srvReceiveRefs(player, good, { "Part" }) -- not an Instance
+		srvReceiveRefs(player, good, part) -- reference list is not a table
+		srvReceiveRefs(player, long, { part }) -- trailing byte
+		srvReceiveRefs(player, short, { part }) -- truncated
+		srvReceiveRefs(player, nonCanon, { part }) -- non-canonical extended reference
+		srvReceiveRefs(player, over4096, {}) -- reference index > 4096
+		srvReceiveRefs(player, buffer.create(0), { part })
+		srvReceiveRefs(player, "nope", { part })
+		srvReceive(player, good, false) -- reference message without its references
 		assert(#log == 0, `{#log} hostile frames reached a listener`)
-		receiveRefs(player, good, {}) -- sent, but not visible to this peer
-		receiveRefs(player, good, { part })
+		srvReceiveRefs(player, good, {}) -- sent, but not visible to this peer
+		srvReceiveRefs(player, good, { part })
 		assert(#log == 2 and log[1][3] == nil and log[2][3] == part, "valid frames after hostile frames")
 
-		local many = table.create(4098)
-		for i = 1, 4098 do
-			many[i] = if i % 2 == 0 then part else other
+		-- Exact 4096 succeeds; one-over 4097 fails
+		local exact4096 = table.create(4096) :: { Instance? }
+		for i = 1, 4096 do
+			exact4096[i] = if i % 2 == 0 then part else other
+		end
+		table.clear(log)
+		client.Bag.send({ owner = nil, extra = nil, parts = exact4096 })
+		pumpToServer()
+		assert(#log == 1 and #log[1][2].parts == 4096, "exact 4096 references should succeed")
+
+		local overOne = table.create(4097) :: { Instance? }
+		for i = 1, 4097 do
+			overOne[i] = if i % 2 == 0 then part else other
 		end
 		expectErr(function()
 			client.Grab.send(1, folder)
 		end, "wrong class on send")
 		expectErr(function()
-			client.Bag.send({ owner = nil, extra = nil, parts = many })
+			client.Bag.send({ owner = nil, extra = nil, parts = overOne })
 		end, "more than 4096 references")
 		expectErr(function()
 			Ion.encode(Ion.inst(), part)
 		end, "standalone encode")
 		expectErr(function()
-			Ion.net("BadU", { A = Ion.toServer(Ion.inst(), { unreliable = true }) } :: any, nil, open(true))
+			(Ion.net :: any)("BadU", { A = Ion.toServer(Ion.inst(), { unreliable = true }) }, nil, open(true))
 		end, "unreliable references")
 		expectErr(function()
-			Ion.net("BadR", { A = Ion.rpc(Ion.inst(), Ion.u8) } :: any, nil, open(true))
+			(Ion.net :: any)("BadR", { A = Ion.rpc(Ion.inst(), Ion.u8) }, nil, open(true))
 		end, "RPC references")
 		client.Plain.send(3)
 		table.clear(log)
-		pump()
+		pumpToServer()
 		assert(#log == 1 and log[1][2] == 3, "ordinary channel after send errors")
 
 		-- Past 255 references the index widens, and past 1024 the batch splits
@@ -282,8 +341,8 @@ local function run(): string
 			client.Grab.send(i, if i % 2 == 0 then part else other)
 		end
 		client.flush()
-		assert(#frames == 3, `expected 3 frames, got {#frames}`)
-		pump()
+		assert(#clientFrames == 3, `expected 3 frames, got {#clientFrames}`)
+		pumpToServer()
 		assert(#log == 3000, "large reference batch count")
 		for i, entry in log do
 			assert(entry[2] == i and entry[3] == (if i % 2 == 0 then part else other), "large reference batch order")

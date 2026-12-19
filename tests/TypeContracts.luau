@@ -25,6 +25,14 @@ local Change = Ion.tagged({
 	}),
 }, "kind")
 
+local RefBag = Ion.struct({
+	owner = Ion.inst(),
+	parts = Ion.array(Ion.inst("BasePart")),
+})
+type RefBagRow = Ion.Infer<typeof(RefBag)>
+local _instAsCodec: Ion.Codec<Instance?> = Ion.inst("BasePart")
+local _ = _instAsCodec
+
 return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: buffer, changeBuf: buffer, deltaBuf: buffer)
 	local rows: { SampleRow } = Ion.decode(Samples, sampleBuf)
 	Ion.decodeEach(Samples, sampleBuf, function(i: number, row: any)
@@ -53,6 +61,9 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 		Batch6 = Ion.toServer(Ion.u8, Ion.u16, Ion.u32, Ion.bool, Ion.f32, Ion.str(16), { unreliable = true }),
 		Snapshot8 = Ion.toClient(Ion.u8, Ion.u16, Ion.u32, Ion.i8, Ion.i16, Ion.i32, Ion.bool, Ion.str(16), { immediate = true }),
 		Grab = Ion.toServer(Ion.u16, Ion.inst("BasePart")),
+		Pick = Ion.toServer(Ion.inst("BasePart")),
+		Bag = Ion.toServer(RefBag),
+		Show = Ion.toClient(Ion.inst("BasePart")),
 		Lookup = Ion.rpc(Ion.u16, Sample),
 	}
 	local frames = Ion.frameCodec(schema)
@@ -95,12 +106,27 @@ return function(player: Player, isServer: boolean, sampleBuf: buffer, soaBuf: bu
 		net.Grab.on(function(sender: Player, id: number, part: Instance?)
 			print(sender.Name, id, if part ~= nil then part.Name else "not visible")
 		end)
+		net.Pick.on(function(sender: Player, part: Instance?)
+			print(sender.Name, if part ~= nil then part.Name else "not visible")
+		end)
+		net.Bag.on(function(sender: Player, bag: RefBagRow)
+			print(sender.Name, bag.owner, #bag.parts)
+		end)
+		net.Show.send(player, nil)
+		net.Show.broadcast(nil)
+		net.Show.sendList({ player }, nil)
+		net.Show.sendExcept(player, nil)
 		net.Lookup.handle(function(_sender: Player, id: number): SampleRow
 			return { id = id, active = true, action = "Idle" }
 		end)
 	elseif not isServer then
 		net.Ready.send(true)
 		net.Grab.send(1, nil)
+		net.Pick.send(nil)
+		net.Bag.send({ owner = nil, parts = {} })
+		net.Show.on(function(part: Instance?)
+			print(if part ~= nil then part.Name else "not visible")
+		end)
 		net.Ready.sendMany({ true, false })
 		net.Move.send(1, Vector3.new(1, 2, 3))
 		net.Batch6.send(1, 2, 3, true, 1.5, "hi")
